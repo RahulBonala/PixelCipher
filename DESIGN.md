@@ -55,7 +55,7 @@ Two weights: 400 and 600. Sentence case everywhere. Article lines run to at most
 - Mode tabs: a segmented control. The selected tab gets a surface fill and a `--field` border.
 - Image frame: matches the picture's proportions and shows the image at full quality. Encoding changes only the lowest bit of each colour value, so the encoded PNG looks the same as the original. A label in the corner says Original or Encoded PNG (hidden on phones, where it would cover the small preview).
 - Empty state: a heading, one sentence and a **Choose image** or **Choose PNG** button.
-- Results: the Encode result is a band at the top of the image area, in view the moment encoding finishes, with no scrolling at 1280 × 720 and up, 390 × 844 and 375 × 812. It shows a check mark, **Message encoded**, one line of guidance, **Open in Decode**, **Download PNG** and **Copy key**. The Decode result sits in the panel directly below **Decode message**: **Message recovered**, **Copy message** and the recovered text.
+- Results: the Encode result is a band at the top of the image area, in view the moment encoding finishes, with no scrolling at 1280 × 720 and up, 390 × 844 and 375 × 812. It shows a check mark, **Message encoded**, one line of guidance, **Open in Decode**, **Download PNG** and **Copy key**. The Decode result sits in the panel directly below **Decode message**: **Message recovered**, **Copy message**, the recovered text, and a countdown with a shrinking bar, **Keep 15 s longer** and **Clear now**. When it ends, the page reloads into an empty Decode. Decode progress is never drawn over the image; the three steps stay available to screen readers.
 
 ## Logo
 
@@ -64,6 +64,7 @@ One file, `public/assets/mark.svg`: a dark rounded tile (`#1a1a1a`) holding a 2 
 ## Documented exceptions
 
 - The encode, decode and first-load animations are drawn on canvas over the image and run on their own timings (up to about a second), because they show work that is really happening. Decode ends by depixelating into the sharp image itself. CSS on the page itself animates only colour, border, shadow and the meter's transform.
+- Generate key, when it replaces a key, plays a 300 ms flash and slide-in on the masked field (opacity and transform only), skipped under reduced motion.
 - Optical offsets off the 4 px grid: a -10 px block margin that extends text buttons to a 44 px tap area without moving the layout, a 1 px inset that keeps the meter inside the field border, 1 to 2 px hairline gutters in the bit example and byte map, and the drawn geometry of the eye icon and check mark.
 - The typed message is not saved between visits: storing secrets in the browser would defeat the product. Leaving the page with an unsaved message shows the browser's leave warning instead.
 - The two swatches on How it works use the literal colours red 180 and red 181, because the text describes those values.

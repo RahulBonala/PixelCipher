@@ -686,6 +686,75 @@ try {
       }
     });
 
+    await test(`${name}: auto-clear after decode, clean decode after a new encode, regenerated key`, async () => {
+      const browser = await engine.launch();
+      const context = await browser.newContext({ acceptDownloads: true });
+      try {
+        const page = await context.newPage();
+        await page.clock.install();
+        await page.goto(origin);
+        await page.waitForFunction(() => document.querySelector('#capacity-value').textContent.endsWith('kB'));
+
+        // Generate key twice: the masked field animates to show the key changed.
+        await page.getByRole('button', { name: 'Generate key' }).click();
+        const first = await page.getByLabel('Recovery key', { exact: true }).inputValue();
+        await page.getByRole('button', { name: 'Generate key' }).click();
+        const second = await page.getByLabel('Recovery key', { exact: true }).inputValue();
+        assert.notEqual(first, second);
+        assert.match(await page.locator('#live-status').textContent(), /replaced the previous one/);
+        assert.equal(await page.locator('.key-field.regenerated').count(), 1, 'Key field animates on regenerate');
+        assert.equal(await page.getByLabel('Recovery key', { exact: true }).getAttribute('type'), 'password');
+
+        // Encode, decode, then encode again: the second encode leaves nothing from the first decode.
+        await page.getByLabel('Secret message').fill('first secret');
+        await page.getByRole('button', { name: 'Encode message' }).click();
+        await status(page, '#encode-result', 'Message encoded');
+        await page.getByRole('button', { name: 'Open in Decode' }).click();
+        await status(page, '#file-name', 'pixelcipher.png');
+        await page.getByLabel('Recovery key', { exact: true }).fill(second);
+        await page.getByRole('button', { name: 'Decode message' }).click();
+        await status(page, '#decode-result', 'Message recovered');
+        const stages = await page.locator('#decode-stages').evaluate((list) => list.getBoundingClientRect().width);
+        assert.ok(stages <= 1, 'Decode progress is never drawn over the image');
+        await page.getByRole('tab', { name: 'Encode' }).click();
+        await page.getByRole('button', { name: 'Write a new message' }).click();
+        await page.getByLabel('Secret message').fill('second secret');
+        await page.getByRole('button', { name: 'Encode message' }).click();
+        await status(page, '#encode-result', 'Message encoded');
+        await page.getByRole('tab', { name: 'Decode' }).click();
+        assert.ok(await page.locator('#decode-result').isHidden(), 'No earlier result in Decode');
+        assert.equal(await page.locator('#decoded-message').inputValue(), '');
+        assert.equal(await page.getByLabel('Recovery key', { exact: true }).inputValue(), '');
+        assert.ok(await page.locator('#empty-preview').isVisible(), 'No earlier image in Decode');
+
+        // Decode, see the countdown, extend it, then let it run out: the page reloads empty.
+        await page.getByRole('tab', { name: 'Encode' }).click();
+        const pending = page.waitForEvent('download');
+        await page.getByRole('link', { name: 'Download PNG' }).click();
+        await (await pending).path();
+        await page.getByRole('button', { name: 'Open in Decode' }).click();
+        await status(page, '#file-name', 'pixelcipher.png');
+        await page.getByLabel('Recovery key', { exact: true }).fill(second);
+        await page.getByRole('button', { name: 'Decode message' }).click();
+        await status(page, '#decode-result', 'Message recovered');
+        assert.equal(await page.getByRole('textbox', { name: 'Message recovered' }).inputValue(), 'second secret');
+        assert.equal(await page.locator('#clear-count').textContent(), '15');
+        await page.getByRole('button', { name: 'Keep 15 s longer' }).click();
+        assert.ok(Number(await page.locator('#clear-count').textContent()) > 15, 'Countdown can be extended');
+        const reloaded = page.waitForEvent('load');
+        await page.clock.fastForward(31_000);
+        await reloaded;
+        await page.waitForFunction(() => document.querySelector('#tab-decode').getAttribute('aria-selected') === 'true');
+        assert.equal(new URL(page.url()).hash, '', 'Reload leaves no marker in the address');
+        assert.ok(await page.locator('#decode-result').isHidden());
+        assert.ok(await page.locator('#empty-preview').isVisible(), 'Image is gone after the clear');
+        assert.equal(await page.getByLabel('Recovery key', { exact: true }).inputValue(), '', 'Key is gone after the clear');
+        assert.equal(await page.locator('#decoded-message').inputValue(), '', 'Message is gone after the clear');
+      } finally {
+        await browser.close();
+      }
+    });
+
     await test(`${name}: reduced motion skips every animation`, async () => {
       const browser = await engine.launch();
       const context = await browser.newContext({ reducedMotion: 'reduce' });

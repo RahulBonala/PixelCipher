@@ -104,6 +104,15 @@
             <button id="copy-message" class="secondary-button" type="button">Copy message</button>
           </div>
           <div class="reveal-field"><textarea id="decoded-message" readonly rows="3"></textarea></div>
+          <!-- The recovered message is cleared automatically; nothing is kept. -->
+          <div class="clear-bar" id="clear-bar">
+            <div class="clear-meter" aria-hidden="true"><i id="clear-meter"></i></div>
+            <p id="clear-note">Clearing in <span id="clear-count">15</span> s. The image, key, and message are removed and nothing is saved.</p>
+            <div class="clear-actions">
+              <button type="button" class="link-button" id="clear-extend">Keep 15 s longer</button>
+              <button type="button" class="link-button" id="clear-now">Clear now</button>
+            </div>
+          </div>
         </section>
         <p class="visually-hidden" id="live-status" role="status" aria-live="polite"></p>
       </div>

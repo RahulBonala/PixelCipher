@@ -202,6 +202,79 @@ function discardResult(state) {
   if (state.result?.url) URL.revokeObjectURL(state.result.url);
   state.result = null;
   state.concealedBytes = 0;
+  if (state === states.decode) stopClearTimer();
+}
+
+// Recovered messages are cleared automatically. When the countdown ends the page
+// reloads into an empty Decode, dropping the image, key and message from memory.
+// If an encoded PNG has not been downloaded yet, Decode is wiped in place instead,
+// so the reload never throws that PNG away.
+const CLEAR_AFTER = 15_000;
+let clearDeadline = 0;
+let clearWindow = CLEAR_AFTER;
+let clearTicker = 0;
+let clearWarned = false;
+
+function stopClearTimer() {
+  window.clearInterval(clearTicker);
+  clearTicker = 0;
+  clearDeadline = 0;
+}
+
+function tickClearTimer() {
+  if (!clearDeadline) return;
+  const left = Math.max(0, clearDeadline - Date.now());
+  const seconds = Math.ceil(left / 1000);
+  select('clear-count').textContent = String(seconds);
+  select('clear-meter').style.setProperty('--left', String(left / clearWindow));
+  if (seconds <= 5 && !clearWarned && current() === states.decode) {
+    clearWarned = true;
+    liveStatus.textContent = 'Clearing in 5 seconds.';
+  }
+  if (!left) finishClear();
+}
+
+function startClearTimer(duration = CLEAR_AFTER) {
+  window.clearInterval(clearTicker);
+  clearWindow = duration;
+  clearDeadline = Date.now() + duration;
+  clearWarned = false;
+  tickClearTimer();
+  clearTicker = window.setInterval(tickClearTimer, 250);
+}
+
+// Wipes everything Decode holds: image, key, recovered text, errors, and timers.
+function resetDecode() {
+  const state = states.decode;
+  if (state.working) return;
+  stopClearTimer();
+  discardResult(state);
+  if (state.image && !state.image.sample) URL.revokeObjectURL(state.image.url);
+  Object.assign(state, createState(), { request: state.request + 1 });
+  select('decoded-message').value = '';
+  if (activeMode === 'decode') {
+    invalidatePaste();
+    cancelEffects();
+    keyInput.value = '';
+    imageInput.value = '';
+    render();
+  }
+}
+
+function finishClear() {
+  stopClearTimer();
+  const unsavedPng = states.encode.result && !states.encode.result.downloaded;
+  if (activeMode === 'decode' && !unsavedPng && !message.value.length) {
+    history.replaceState(null, '', `${location.pathname}#decode`);
+    location.reload();
+    return;
+  }
+  const wasHere = activeMode === 'decode';
+  resetDecode();
+  if (wasHere) {
+    liveStatus.textContent = 'Cleared. Nothing was saved.';
+    dropZone.focus();
+  }
 }
 
 function clearError(state) {
@@ -372,10 +445,27 @@ keyInput.addEventListener('input', () => {
 });
 select('generate-key').addEventListener('click', () => {
   const state = current();
+  const replaced = Boolean(keyInput.value);
   state.key = generateKey();
   keyInput.value = state.key;
   changeInput();
-  liveStatus.textContent = 'A new recovery key was generated. It stays hidden; use Copy to take it.';
+  if (replaced && !prefersReducedMotion()) {
+    // Show that the masked key changed: the field flashes and the new key slides in.
+    const box = keyInput.parentElement;
+    box.classList.remove('regenerated');
+    void box.offsetWidth;
+    box.classList.add('regenerated');
+  }
+  liveStatus.textContent = replaced
+    ? 'A new recovery key replaced the previous one. It stays hidden; use Copy to take it.'
+    : 'A new recovery key was generated. It stays hidden; use Copy to take it.';
+});
+keyInput.addEventListener('animationend', () => keyInput.parentElement.classList.remove('regenerated'));
+select('clear-now').addEventListener('click', finishClear);
+select('clear-extend').addEventListener('click', () => {
+  if (!clearDeadline) return;
+  startClearTimer(Math.max(0, clearDeadline - Date.now()) + CLEAR_AFTER);
+  liveStatus.textContent = `Clearing in ${select('clear-count').textContent} seconds.`;
 });
 select('copy-field-key').addEventListener('click', (event) => {
   if (isEncode() && keyInput.value) void copyValue(keyInput.value, event.currentTarget, keyInput, true);
@@ -434,6 +524,8 @@ form.addEventListener('submit', async (event) => {
         // Erase the typed message from the page; only its size stays on screen, masked.
         state.concealedBytes = messageBytes(text);
         message.value = '';
+        // A new encode starts clean: nothing from an earlier decode is kept.
+        resetDecode();
         if (state === current()) {
           render();
           await preview.decode().catch(() => {});
@@ -470,7 +562,11 @@ form.addEventListener('submit', async (event) => {
     if (state === current()) {
       render();
       liveStatus.textContent = state.result ? (encode ? 'Message encoded.' : 'Message recovered.') : '';
-      if (!encode && state.result) void revealText(select('decoded-message'));
+      if (!encode && state.result) {
+        void revealText(select('decoded-message'));
+        startClearTimer();
+        liveStatus.textContent = 'Message recovered. It will be cleared in 15 seconds.';
+      }
       if (state.result && (hadFocus || document.activeElement === document.body)) {
         select(encode ? 'encoded-title' : 'decoded-title').focus();
       } else if (state.error && hadFocus && document.activeElement === document.body) {
@@ -581,6 +677,13 @@ select('try-decode').addEventListener('click', () => {
   void setImage('decode', () => new File([encoded.blob], encoded.name, { type: 'image/png' }));
   keyInput.focus();
 });
+
+// After an automatic clear the page reloads into an empty Decode.
+if (location.hash === '#decode') {
+  history.replaceState(null, '', location.pathname);
+  switchMode('decode');
+  liveStatus.textContent = 'Cleared. Nothing was saved.';
+}
 
 // The page's one unprompted motion: the sample photo resolves from coarse pixels once.
 void useSample().then(async (opened) => {

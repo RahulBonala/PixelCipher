@@ -170,7 +170,7 @@ textarea:focus, .key-field:focus-within { border-color: var(--accent); outline: 
 .meter { position: absolute; right: 1px; bottom: 1px; left: 1px; height: 3px; overflow: hidden; border-radius: 0 0 var(--r) var(--r); pointer-events: none; }
 .meter i { display: block; width: 100%; height: 100%; background: var(--accent); transform: scaleX(var(--fill, 0)); transform-origin: left; }
 .meter.over-capacity i { background: var(--error); }
-.key-field { display: flex; align-items: center; height: var(--control); padding-left: var(--s-3); }
+.key-field { position: relative; display: flex; align-items: center; height: var(--control); padding-left: var(--s-3); }
 /* The only control inside the key field: Copy. There is no way to reveal the key. */
 .field-button { flex: none; min-height: var(--hit); padding: 0 var(--s-3); border: 0; background: transparent; color: var(--accent); font-size: var(--fs-secondary); font-weight: var(--fw-strong); text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; }
 /* After encoding, the message is erased; this masked view takes the textarea's place. */
@@ -205,14 +205,21 @@ fieldset:disabled .field { opacity: 0.55; }
 /* Result band: the top of the image area, in view the moment encoding or decoding finishes. */
 .stage > .result { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-4) var(--s-6); padding: var(--s-4) var(--s-8); border-bottom: 1px solid var(--line); background: var(--panel); }
 .result-text { display: grid; gap: var(--s-1); }
-.result-head { display: flex; flex: 1 1 100%; align-items: center; justify-content: space-between; gap: var(--s-6); }
+.result-head { display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-6); min-width: 0; }
 .result h2 { display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-body); white-space: nowrap; }
 .result h2::before { width: 10px; height: 6px; margin: -4px 2px 0; border-bottom: 2px solid var(--accent); border-left: 2px solid var(--accent); transform: rotate(-45deg); content: ''; }
 .result h2:focus { outline: none; }
 .result p { color: var(--muted); font-size: var(--fs-secondary); }
 .result-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
 /* Decode result: under the Decode message button, as part of the form's flow. */
-.panel .result { display: grid; gap: var(--s-3); padding-top: var(--s-6); border-top: 1px solid var(--line); }
+.panel .result { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); padding-top: var(--s-6); border-top: 1px solid var(--line); }
+/* Auto-clear countdown under the recovered message. */
+.clear-bar { display: grid; gap: var(--s-2); }
+.clear-meter { height: 3px; overflow: hidden; border-radius: 2px; background: var(--line); }
+.clear-meter i { display: block; height: 100%; background: var(--accent); transform: scaleX(var(--left, 1)); transform-origin: left; }
+#clear-note { color: var(--muted); font-size: var(--fs-secondary); line-height: 1.5; }
+#clear-count { color: var(--text); font-weight: var(--fw-strong); font-variant-numeric: tabular-nums; }
+.clear-actions { display: flex; flex-wrap: wrap; gap: 0 var(--s-6); }
 .reveal-field { position: relative; flex: 1 1 100%; }
 .reveal-field textarea { height: 96px; min-height: 72px; }
 
@@ -241,16 +248,7 @@ fieldset:disabled .field { opacity: 0.55; }
 .empty-preview .secondary-button { margin-top: var(--s-2); }
 .fx-layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .fx-text { inset: 1px; width: calc(100% - 2px); height: calc(100% - 2px); border-radius: 5px; }
-.decode-stages {
-  position: absolute; z-index: 2; left: 50%; bottom: var(--s-3); display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-1) var(--s-4);
-  max-width: calc(100% - var(--s-6)); padding: var(--s-2) var(--s-4); list-style: none; transform: translateX(-50%);
-  border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--panel); color: var(--muted); font-size: var(--fs-secondary); white-space: nowrap;
-}
-.decode-stages li { display: flex; align-items: center; gap: var(--s-2); }
-.decode-stages li::before { width: 8px; height: 8px; border: 1.5px solid var(--field); border-radius: 50%; content: ''; }
-.decode-stages li[data-state='active'] { color: var(--text); }
-.decode-stages li[data-state='active']::before { border-color: var(--accent); }
-.decode-stages li[data-state='done']::before { border-color: var(--accent); background: var(--accent); }
+.decode-stages { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; list-style: none; }   /* announced, not drawn: the Decoding… button shows progress */
 
 /* How it works: an article column of about 70 characters (32em of Atkinson at 16 px). */
 .doc-page { background: var(--panel); }
@@ -318,6 +316,12 @@ fieldset:disabled .field { opacity: 0.55; }
   .doc h2 { margin-top: var(--s-8); }
   .bit-demo { grid-template-columns: minmax(0, 1fr); }
   .byte-map { display: none; }   /* decorative summary of the table; it cannot label its cells at this width */
+}
+@keyframes key-flash { from { opacity: 1; } to { opacity: 0; } }
+@keyframes key-in { from { opacity: 0.2; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: no-preference) {
+  .key-field.regenerated::after { position: absolute; inset: 0; border-radius: var(--r); background: var(--accent-soft); animation: key-flash var(--motion-300) ease-out forwards; pointer-events: none; content: ''; }
+  .key-field.regenerated input { animation: key-in var(--motion-300) ease-out; }
 }
 @media (prefers-reduced-motion: no-preference) {
   button, .primary-button, .secondary-button, .file-button, .nav-links a, textarea, .key-field {

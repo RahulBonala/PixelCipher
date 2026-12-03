@@ -55,6 +55,16 @@ Not applicable: surfaces and transitions (there are no dialogs or drawers), and 
 
 Any uploaded image works, not only the sample. Twelve kinds of image went through the real interface in Chromium, Firefox and WebKit (36 runs): a phone portrait JPEG, a JPEG with an EXIF rotation tag, a 4000 × 3000 photo at the 12-megapixel limit, a 4096 × 1024 panorama, a 2048 × 2048 PNG, a PNG with transparent and half-transparent areas, WebP, grayscale, palette, 16-bit and CMYK images, and a 64 × 64 PNG. Every run encoded, downloaded and decoded in a fresh session to the exact message, the download matched the upload pixel for pixel except the lowest bit with alpha unchanged, and the image frame matched the picture's proportions. Images over the limits (5000 px wide, over 16 MB, or not an image) are refused with a message that says what to choose, and the previous image stays loaded.
 
+## Fifth round
+
+| Request | Change |
+|---|---|
+| Fix the Content Security Policy error | The error was the Vercel Toolbar script being blocked. The toolbar is turned off for the project; the policy is unchanged. |
+| Adapt to every size; do not show the decode steps over the image | The steps are no longer drawn at any size (they stay for screen readers). The panel's result heading now wraps, which fixes Copy message being cut off and the message box spilling under the image at 768 px (iPad Mini). Checked on 12 sizes from 344 px phones to 2560 px desktops, tablets in both orientations, in light and dark: no sideways scrolling and nothing spilling out of the panel. |
+| Do not keep an earlier decode after a new encode | A new encode wipes Decode: image, key, recovered text, errors, and timers. |
+| Animate the key field when Generate key replaces a key | A 300 ms flash and slide-in, skipped under reduced motion, plus an announcement that the key was replaced. |
+| Clear the decode page 15 seconds after decoding, with a timer | Countdown with a bar, Keep 15 s longer, and Clear now; then a reload into an empty Decode. |
+
 ## Evidence from the final pass
 
 - Unit tests: 10 passed. Browser suite: 16 passed in Chromium 149, Firefox 151 and WebKit 26.5 (layout from 320 to 1440 px, keyboard order, offline encode and decode, axe).

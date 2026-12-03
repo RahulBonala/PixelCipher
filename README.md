@@ -11,7 +11,7 @@ Use Node.js 22 or newer. Run `npm start` and visit [localhost:4173](http://local
 1. Choose **Encode**. Use the sample or add a PNG, JPEG, or WebP.
 2. Enter a message. Generate a recovery key or enter your own phrase with at least 16 characters. The key always stays masked; select **Copy** to save it somewhere separate.
 3. Select **Encode message**. PixelCipher embeds the encrypted message, and **Message encoded** appears above the image with **Download PNG** and **Copy key**, so nothing needs scrolling. The message you typed is erased from the page and shown only as dots. Preserve the file’s pixels when transferring it.
-4. In **Decode**, open the downloaded PNG, enter the same recovery key (type it, paste it, or select **Paste key**), and select **Decode message**. The key stays masked, and the recovered message appears below **Decode message**.
+4. In **Decode**, open the downloaded PNG, enter the same recovery key (type it, paste it, or select **Paste key**), and select **Decode message**. The key stays masked, and the recovered message appears below **Decode message**. After 15 seconds (extendable with **Keep 15 s longer**, or sooner with **Clear now**) the page reloads into an empty Decode: the image, key, and message are gone and nothing is saved. Encoding a new message also clears anything left in Decode.
 
 The encode form accepts cover files up to 16 MB. The decode form accepts PNGs up to 52 MB so it can also read larger lossless exports. Both modes limit images to 4,096 pixels per side and 12 megapixels. Animated covers use their first frame. Opaque pixels determine capacity. Export re-renders the image as PNG, so source metadata and animation are stripped.
 
@@ -21,7 +21,8 @@ The exported PNG keeps the cover’s dimensions, alpha channel, and pixels. Only
 
 - On first load, the sample photo resolves from coarse pixels into the sharp image in about half a second. It is drawn on a canvas over the photo; the rest of the page appears immediately.
 - Encode rebuilds the cover as a mosaic of abstract tiles in its own colours while the work runs, then settles on the encoded PNG, which is as sharp as the cover.
-- Decode shows three stages, each tied to the real step: read payload, derive key, and verify and decrypt. On success, the PNG depixelates: coarse blocks refine step by step into the sharp image. Tiles then dissolve to reveal the recovered text. A wrong key or damaged payload skips these animations and reveals nothing.
+- Decode keeps its three steps (read payload, derive key, verify and decrypt) for screen readers and shows **Decoding…** on the button. On success, the PNG depixelates: coarse blocks refine step by step into the sharp image. Tiles then dissolve to reveal the recovered text. A wrong key or damaged payload skips these animations and reveals nothing.
+- Selecting **Generate key** when a key is already there flashes the masked field and slides the new key in, so the change is visible without showing the key.
 
 **Paste key** reads the clipboard only when selected. Each click is a separate request. Typing in the key field, selecting it again, leaving Decode, or starting to decode makes an older request stale, and a stale result never changes the field, focus, or feedback.
 
@@ -61,6 +62,7 @@ PixelCipher/
 ├── DESIGN.md                    Design system: tokens, components, exceptions
 ├── DESIGN-REVIEW.md             Review rounds, skills used, evidence
 ├── CLAUDE-CODE-PROMPT.md       Independent release-review prompt
+├── HANDOFF-PROMPT.md           Prompt for continuing work in a new Claude Code session
 └── SECURITY-REVIEW.md
 ```
 

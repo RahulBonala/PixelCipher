@@ -54,7 +54,8 @@
     </ol>
 
     <h2>Recovering a message</h2>
-    <p>Decode reads the header from the least significant bits and checks its marker, version, and length. It derives the key from the recovery key you enter and the salt stored in the image, then decrypts. The three stages shown while decoding (read payload, derive key, verify and decrypt) follow those steps as they happen.</p>
+    <p>Decode reads the header from the least significant bits and checks its marker, version, and length. It derives the key from the recovery key you enter and the salt stored in the image, then decrypts.</p>
+    <p>The recovered message is cleared automatically after 15 seconds, which you can extend. The page then reloads into an empty Decode, so the image, key, and message are gone.</p>
     <p>AES-GCM authenticates what it decrypts. A wrong key, or a single changed bit in the payload, is rejected rather than turned into garbled text.</p>
 
     <h2>Why resizing and compression break it</h2>
