@@ -170,6 +170,17 @@ async function assertFits(page, viewport, selector) {
   assert.ok(box.width <= viewport.width, `No horizontal overflow at ${viewport.width}px`);
 }
 
+// After decoding, the recovered message and its countdown must be on screen.
+async function resultInView(page, size) {
+  await page.waitForFunction(() => !document.querySelector('.fx-layer'));
+  const box = await page.evaluate(() => {
+    const result = document.querySelector('#decode-result').getBoundingClientRect();
+    const timer = document.querySelector('#clear-bar').getBoundingClientRect();
+    return { top: result.top, bottom: Math.max(result.bottom, timer.bottom), height: innerHeight };
+  });
+  assert.ok(box.top >= 0 && box.bottom <= box.height + 1, `Recovered message and countdown in view at ${size}: ${JSON.stringify(box)}`);
+}
+
 // Replaces navigator.clipboard.readText with requests the test resolves by hand.
 const controllableClipboard = () => {
   window.__clip = [];
@@ -712,8 +723,11 @@ try {
         await page.getByRole('button', { name: 'Open in Decode' }).click();
         await status(page, '#file-name', 'pixelcipher.png');
         await page.getByLabel('Recovery key', { exact: true }).fill(second);
+        await page.setViewportSize({ width: 375, height: 667 });
         await page.getByRole('button', { name: 'Decode message' }).click();
         await status(page, '#decode-result', 'Message recovered');
+        await resultInView(page, '375×667');
+        await page.setViewportSize({ width: 1280, height: 720 });
         const stages = await page.locator('#decode-stages').evaluate((list) => list.getBoundingClientRect().width);
         assert.ok(stages <= 1, 'Decode progress is never drawn over the image');
         await page.getByRole('tab', { name: 'Encode' }).click();
@@ -735,8 +749,11 @@ try {
         await page.getByRole('button', { name: 'Open in Decode' }).click();
         await status(page, '#file-name', 'pixelcipher.png');
         await page.getByLabel('Recovery key', { exact: true }).fill(second);
+        await page.setViewportSize({ width: 1024, height: 768 });
         await page.getByRole('button', { name: 'Decode message' }).click();
         await status(page, '#decode-result', 'Message recovered');
+        await resultInView(page, '1024×768');
+        assert.match(await page.locator('#clear-note').textContent(), /This page reloads in 15 s .* Nothing is saved\./);
         assert.equal(await page.getByRole('textbox', { name: 'Message recovered' }).inputValue(), 'second secret');
         assert.equal(await page.locator('#clear-count').textContent(), '15');
         await page.getByRole('button', { name: 'Keep 15 s longer' }).click();

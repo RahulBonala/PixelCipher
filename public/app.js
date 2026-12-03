@@ -565,13 +565,16 @@ form.addEventListener('submit', async (event) => {
       if (!encode && state.result) {
         void revealText(select('decoded-message'));
         startClearTimer();
-        liveStatus.textContent = 'Message recovered. It will be cleared in 15 seconds.';
+        liveStatus.textContent = 'Message recovered. This page reloads in 15 seconds and nothing is saved.';
       }
       if (state.result && (hadFocus || document.activeElement === document.body)) {
-        select(encode ? 'encoded-title' : 'decoded-title').focus();
+        select(encode ? 'encoded-title' : 'decoded-title').focus({ preventScroll: !encode });
       } else if (state.error && hadFocus && document.activeElement === document.body) {
         (state.invalid ?? action).focus();
       }
+      // On short screens the recovered message and its countdown sit below the fold:
+      // bring the whole result into view, not just its heading.
+      if (!encode && state.result) select('decode-result').scrollIntoView({ block: 'nearest' });
     }
   }
 });

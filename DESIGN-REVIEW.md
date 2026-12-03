@@ -65,6 +65,16 @@ Any uploaded image works, not only the sample. Twelve kinds of image went throug
 | Animate the key field when Generate key replaces a key | A 300 ms flash and slide-in, skipped under reduced motion, plus an announcement that the key was replaced. |
 | Clear the decode page 15 seconds after decoding, with a timer | Countdown with a bar, Keep 15 s longer, and Clear now; then a reload into an empty Decode. |
 
+## Sixth round
+
+The same five requests came back with screenshots from the build before the fifth round. Retested on current `main` at 768 × 1024 (iPad Mini), 1024 × 768, 820 × 1180, 375 × 667 and 1440 × 900 with a portrait image: the steps are never drawn, nothing spills out of the panel, a new encode empties Decode, Generate key plays its flash and slide-in, and the countdown runs. One gap remained:
+
+| Request | Change |
+|---|---|
+| Adapt to every size | At 1024 × 768 and 375 × 667 the recovered message and its countdown ended below the fold. After decoding, the whole result now scrolls into view, not just its heading. A browser test checks both sizes. |
+| Say the page reloads and nothing is saved | The countdown now reads “This page reloads in 15 s and clears the image, key, and message. Nothing is saved.” |
+| Fix the Content Security Policy error | Unchanged: the policy stays strict. Vercel adds the Toolbar script only for people signed in to Vercel, so visitors never request it. If it still appears, turn the Toolbar off in the project settings or in the Toolbar's own menu. |
+
 ## Evidence from the final pass
 
 - Unit tests: 10 passed. Browser suite: 16 passed in Chromium 149, Firefox 151 and WebKit 26.5 (layout from 320 to 1440 px, keyboard order, offline encode and decode, axe).
