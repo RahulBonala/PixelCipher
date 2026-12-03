@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="How PixelCipher hides an encrypted message in an image's least significant bits, and why resizing or compression destroys it.">
-  <meta name="theme-color" content="#1c2124">
+  <meta name="theme-color" content="#f3f2ee" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#121314" media="(prefers-color-scheme: dark)">
   <title>How it works · PixelCipher</title>
   <link rel="icon" href="/assets/mark.png" type="image/png">
   <link rel="stylesheet" href="/styles.css">
@@ -43,7 +44,7 @@
     </div>
 
     <h2>What happens when you encode</h2>
-    <ol>
+    <ol class="steps">
       <li><strong>Check the image.</strong> The file type and dimensions are read from the file header before any pixels are decoded. Images can be up to 4,096 pixels per side and 12 megapixels. Animated images use their first frame.</li>
       <li><strong>Pixelate a copy.</strong> The cover is divided into square tiles, each about 1/96 of the longer side and at least 2 pixels wide, and every tile takes its average colour. Transparency is kept exactly. This is a visual change only. It is not part of the encryption, and the sharp original cannot be rebuilt from the export.</li>
       <li><strong>Encrypt the message.</strong> Your text is encoded as UTF-8. A 256-bit key is derived from your recovery key with PBKDF2-HMAC-SHA-256, a random 16-byte salt, and 600,000 iterations. The text is then encrypted with AES-256-GCM.</li>
@@ -60,6 +61,9 @@
     <p>Send the PNG as an unchanged file, for example as a document attachment rather than a photo.</p>
 
     <h2>The format</h2>
+    <div class="byte-map" aria-hidden="true">
+      <span class="w4">PXCP</span><span class="w1">v1</span><span class="w4">len</span><span class="w16">salt</span><span class="w12">iv</span><span class="w20">ciphertext + tag →</span>
+    </div>
     <table>
       <thead><tr><th scope="col">Offset</th><th scope="col">Bytes</th><th scope="col">Field</th></tr></thead>
       <tbody>
@@ -77,7 +81,7 @@
     <p>The format is still version 1. PNGs exported before pixelation was added decode normally, and so do PNGs made with keys shorter than 16 characters by early versions. New keys need at least 16 characters.</p>
 
     <h2>What stays on your device</h2>
-    <p>Images, messages, and keys are processed in your browser and never sent anywhere. After the page loads, encoding and decoding make no network requests. Copy places text on your clipboard, and User Paste reads the clipboard only when you select it.</p>
+    <p>Images, messages, and keys are processed in your browser and never sent anywhere. After the page loads, encoding and decoding make no network requests. Copy places text on your clipboard, and Paste key reads the clipboard only when you select it.</p>
     <p>Anyone who looks for this format can find it, so the protection is the key. Use a generated key or a long phrase, and share it separately from the image.</p>
 
     <a class="back" href="/">Back to the workspace</a>

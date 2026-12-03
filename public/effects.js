@@ -3,8 +3,14 @@
 // can be cancelled at any time. Control flow uses timers, so a hidden tab never
 // stalls encoding or decoding; requestAnimationFrame only paints.
 
-const MINT = [134, 224, 176];
-const BACKDROP = '#1c2124';
+// Effect colours follow the page theme (light or dark), read when each effect starts.
+let ACCENT = '36,70,212';
+let BACKDROP = '#e7e5df';
+function readTheme() {
+  const style = getComputedStyle(document.documentElement);
+  ACCENT = style.getPropertyValue('--fx-rgb').trim() || ACCENT;
+  BACKDROP = style.getPropertyValue('--stage').trim() || BACKDROP;
+}
 const active = new Set();
 
 export const prefersReducedMotion = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
@@ -136,6 +142,7 @@ const none = { settle: async () => {}, success: async () => {}, cancel() {} };
 // minimum play time, then fades the overlay to reveal the real encoded PNG.
 export function encodeEffect(host, { source, width, height, tile, before }) {
   if (prefersReducedMotion()) return none;
+  readTheme();
   const layer = new Layer(host, before);
   const { columns, rows, edge } = tileGrid(width, height, tile);
   // Same geometry as the preview element, so the mosaic lands exactly where the
@@ -159,7 +166,7 @@ export function encodeEffect(host, { source, width, height, tile, before }) {
     const offset = index * 4;
     const colour = colours
       ? `rgba(${colours[offset]},${colours[offset + 1]},${colours[offset + 2]},${(colours[offset + 3] / 255).toFixed(3)})`
-      : `rgb(${MINT})`;
+      : `rgb(${ACCENT})`;
     cells[index] = {
       x: rect.x + column * cellW,
       y: rect.y + row * cellH,
@@ -207,7 +214,7 @@ export function encodeEffect(host, { source, width, height, tile, before }) {
       const p = ease(clamp((t - cell.delay) / CELL_IN));
       const w = cellW * p;
       const h = cellH * p;
-      context.fillStyle = `rgba(${MINT},${(0.85 * (1 - p)).toFixed(3)})`;
+      context.fillStyle = `rgba(${ACCENT},${(0.85 * (1 - p)).toFixed(3)})`;
       context.fillRect(cell.x + (cellW - w) / 2 - 1, cell.y + (cellH - h) / 2 - 1, w + 2, h + 2);
       context.fillStyle = cell.colour;
       context.fillRect(cell.x + (cellW - w) / 2, cell.y + (cellH - h) / 2, w, h);
@@ -224,14 +231,14 @@ export function encodeEffect(host, { source, width, height, tile, before }) {
         const y0 = centre.y + Math.sin(spin) * r;
         const x = x0 + (dot.tx - x0) * fly;
         const y = y0 + (dot.ty - y0) * fly;
-        context.fillStyle = `rgba(${MINT},${(0.95 * (1 - fly * fly)).toFixed(3)})`;
+        context.fillStyle = `rgba(${ACCENT},${(0.95 * (1 - fly * fly)).toFixed(3)})`;
         context.fillRect(x - dot.size / 2, y - dot.size / 2, dot.size, dot.size);
       }
     }
 
     // While the cryptography is still running, a few tiles glint.
     if (t > MIN_PLAY) {
-      context.fillStyle = `rgba(${MINT},0.16)`;
+      context.fillStyle = `rgba(${ACCENT},0.16)`;
       for (let i = 0; i < Math.max(2, cells.length / 140); i++) {
         const cell = cells[Math.floor(Math.random() * cells.length)];
         context.fillRect(cell.x, cell.y, cellW, cellH);
@@ -253,6 +260,7 @@ export function encodeEffect(host, { source, width, height, tile, before }) {
 // a soft, smoothed image, then fades so the real pixelated PNG shows again.
 export function decodeEffect(host, { image, width, height, tile, before }) {
   if (prefersReducedMotion()) return none;
+  readTheme();
   const layer = new Layer(host, before);
   const { fit, position } = imageFit(image);
   const rect = fitRect(layer.width, layer.height, width, height, fit, position);
@@ -288,7 +296,7 @@ export function decodeEffect(host, { image, width, height, tile, before }) {
       for (let y = rect.y + gap / 2; y < rect.y + rect.h; y += gap) {
         const glow = Math.exp(-(((y - scan) / 30) ** 2));
         const alpha = 0.08 + 0.6 * glow;
-        context.fillStyle = `rgba(${MINT},${alpha.toFixed(3)})`;
+        context.fillStyle = `rgba(${ACCENT},${alpha.toFixed(3)})`;
         const size = 1.2 + glow * 0.9;
         for (let x = rect.x + gap / 2; x < rect.x + rect.w; x += gap) {
           context.fillRect(x - size / 2, y - size / 2, size, size);
@@ -304,7 +312,7 @@ export function decodeEffect(host, { image, width, height, tile, before }) {
     context.drawImage(source, rect.x, rect.y, rect.w, rect.h);
     const flash = 1 - clamp(t / 420);
     if (flash > 0) {
-      context.fillStyle = `rgba(${MINT},${(0.12 * flash).toFixed(3)})`;
+      context.fillStyle = `rgba(${ACCENT},${(0.12 * flash).toFixed(3)})`;
       context.fillRect(rect.x, rect.y, rect.w, rect.h);
     }
   });
@@ -324,6 +332,7 @@ export function decodeEffect(host, { image, width, height, tile, before }) {
 // The text is already in the field underneath, so it stays selectable.
 export function revealText(field) {
   if (prefersReducedMotion()) return Promise.resolve();
+  readTheme();
   const host = field.parentElement;
   const layer = new Layer(host, null, 'fx-layer fx-text');
   const cell = 6;
@@ -350,7 +359,7 @@ export function revealText(field) {
       context.fillStyle = fill;
       context.fillRect(tile.x, tile.y, cell, cell);
       const glow = 0.25 + 0.5 * Math.abs(Math.sin(tile.spark * 9 + t / 90));
-      context.fillStyle = `rgba(${MINT},${(glow * (1 - p) * (p > 0 ? 1.4 : 1)).toFixed(3)})`;
+      context.fillStyle = `rgba(${ACCENT},${(glow * (1 - p) * (p > 0 ? 1.4 : 1)).toFixed(3)})`;
       context.fillRect(tile.x + 2, tile.y + 2, 2, 2);
     }
     context.globalAlpha = 1;

@@ -2,7 +2,7 @@
 
 ## Review scope
 
-The review covers the browser application, its local server, static Vercel configuration, development dependencies, and release archive. Images, messages, and recovery keys are held in browser memory. The app uses same-origin requests for static assets and has no analytics or network processing endpoint. Copying a key or message intentionally places it on the device clipboard. **User Paste** reads the clipboard only when it is selected.
+The review covers the browser application, its local server, static Vercel configuration, development dependencies, and release archive. Images, messages, and recovery keys are held in browser memory. The app uses same-origin requests for static assets and has no analytics or network processing endpoint. Copying a key or message intentionally places it on the device clipboard. **Paste key** reads the clipboard only when it is selected.
 
 ## Findings addressed
 
@@ -18,8 +18,8 @@ The review covers the browser application, its local server, static Vercel confi
 | Hosted headers could drift from the local server used for verification. | Read the Vercel response-header configuration in the local server and check the actual headers in the browser suite. |
 | Decode required a 16-character key, so version 1 PNGs made by an earlier draft with a shorter key could not be opened. The minimum only matters when choosing a key. | Decode accepts any key of 1–512 characters; encode still requires 16. Added a unit test that builds a payload from the documented layout and browser checks against a short-key PNG and a real pre-pixelation export. |
 | Encode and decode animations could leak the plaintext or key if drawn from them, or keep running after the user moved on. | Overlays use only cover colours and random positions. Recovered text first appears in the result field. Layers are cancelled on mode or image changes, skipped for reduced motion, and never shown after a failed decode. |
-| Reading the clipboard can surface unrelated data. | Read it only when **User Paste** is selected, keep the pasted key masked, strip line breaks as a manual paste does, and fall back to manual entry when access is denied or a prompt is pending. |
-| A slow clipboard read could resolve after the user had typed the key and overwrite it, announcing “Recovery key pasted.” Reproduced on the previous release. | Each User Paste click gets an identity. Typing, a newer paste, leaving Decode, or starting to decode retires older requests, and stale successes or failures change nothing. Browser tests cover the late resolution, immediate success, denial, an empty clipboard, and out-of-order completion. |
+| Reading the clipboard can surface unrelated data. | Read it only when **Paste key** is selected, keep the pasted key masked, strip line breaks as a manual paste does, and fall back to manual entry when access is denied or a prompt is pending. |
+| A slow clipboard read could resolve after the user had typed the key and overwrite it, announcing “Recovery key pasted.” Reproduced on the previous release. | Each Paste key click gets an identity. Typing, a newer paste, leaving Decode, or starting to decode retires older requests, and stale successes or failures change nothing. Browser tests cover the late resolution, immediate success, denial, an empty clipboard, and out-of-order completion. |
 | Fonts that loaded only when first needed, such as the monospace face for a visible key, made an HTTP request after startup. | Preload every font with the page so encoding and decoding make no requests. |
 
 ## Operating boundaries
@@ -38,7 +38,7 @@ The review covers the browser application, its local server, static Vercel confi
 - Ten core tests passed. They cover bit placement, Unicode, exact capacity, transparent pixels, malformed input, wrong or corrupted payloads, a payload built from the documented version 1 layout with a short legacy key, the decode stage order, alpha-preserving pixelation, and the latest-request gate.
 - All 16 browser tests passed in Chromium 149, Firefox 151, and WebKit 26.5. In each engine they covered:
   - encoding `hello` with an actual download of a pixelated 1,536 × 1,024 PNG, then a wrong key and the correct key in a fresh session;
-  - User Paste with and without clipboard access, plus every stale-request race;
+  - Paste key with and without clipboard access, plus every stale-request race;
   - both legacy fixtures, cross-browser PNG recovery, and multiline Unicode;
   - a cancelled animation and reduced motion;
   - keyboard order and the How it works page by link, direct URL, and reload;

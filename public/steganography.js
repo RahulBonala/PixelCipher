@@ -168,6 +168,6 @@ export async function extractMessage(pixels, recoveryKey, onStage = async () => 
     );
     return textDecoder.decode(plaintext);
   } catch {
-    throw new SteganographyError('The recovery key is incorrect or the image was altered.');
+    throw new SteganographyError('The recovery key is incorrect or the image was altered. Check the key, or open the original PNG.');
   }
 }

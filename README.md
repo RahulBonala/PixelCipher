@@ -11,7 +11,7 @@ Use Node.js 22 or newer. Run `npm start` and visit [localhost:4173](http://local
 1. Choose **Encode**. Use the sample or add a PNG, JPEG, or WebP.
 2. Enter a message. Generate a recovery key or enter your own phrase with at least 16 characters. Save the exact key separately.
 3. Select **Encode message**. PixelCipher pixelates the cover, embeds the encrypted message, and enables **Download PNG**. Preserve the file’s pixels when transferring it.
-4. In **Decode**, open the downloaded PNG, enter the same recovery key (type it, paste it, or select **User Paste**), and select **Decode message**.
+4. In **Decode**, open the downloaded PNG, enter the same recovery key (type it, paste it, or select **Paste key**), and select **Decode message**.
 
 The encode form accepts cover files up to 16 MB. The decode form accepts PNGs up to 52 MB so it can also read larger lossless exports. Both modes limit images to 4,096 pixels per side and 12 megapixels. Animated covers use their first frame. Opaque pixels determine capacity. Export re-renders the image as PNG, so source metadata and animation are stripped.
 
@@ -23,7 +23,7 @@ The exported PNG keeps the cover’s dimensions and alpha channel but replaces e
 - Encode rebuilds the cover as a mosaic of abstract tiles in its own colours while the work runs, then settles on the encoded PNG.
 - Decode shows three stages, each tied to the real step: read payload, derive key, and verify and decrypt. On success, a display-only copy of the PNG briefly refines from blocks to a smoothed image and returns to the pixelated original. Tiles then dissolve to reveal the recovered text. A wrong key or damaged payload skips these animations and reveals nothing.
 
-**User Paste** reads the clipboard only when selected. Each click is a separate request. Typing in the key field, selecting it again, leaving Decode, or starting to decode makes an older request stale, and a stale result never changes the field, focus, or feedback.
+**Paste key** reads the clipboard only when selected. Each click is a separate request. Typing in the key field, selecting it again, leaving Decode, or starting to decode makes an older request stale, and a stale result never changes the field, focus, or feedback.
 
 The animations use cover colours and random positions only, never the message or key. They run on canvas overlays, stop when you switch modes or choose another image, and are skipped when the system asks for reduced motion.
 
@@ -43,7 +43,7 @@ PixelCipher/
 │   ├── images.js                Format checks, canvas, and PNG export
 │   ├── index.html               Workspace: navbar, Encode and Decode, preview
 │   ├── pixelate.js              Alpha-preserving tile pixelation of the cover
-│   ├── requests.js              Latest-request gate for User Paste
+│   ├── requests.js              Latest-request gate for Paste key
 │   ├── steganography.js         UTF-8, key derivation, encryption, and bit packing
 │   └── styles.css               Responsive layout and visual styles
 ├── scripts/

@@ -265,9 +265,10 @@ try {
           await page.keyboard.press('Tab');
           order.push(await page.evaluate(() => document.activeElement.id || document.activeElement.className || document.activeElement.textContent.trim()));
         }
-        const expected = ['skip-link', 'wordmark', 'tab-encode', 'Workspace', 'How it works', 'drop-zone', 'message', 'generate-key', 'recovery-key', 'toggle-key', 'run-action'];
+        const expected = ['skip-link', 'wordmark', 'Workspace', 'How it works', 'tab-encode', 'drop-zone', 'message', 'generate-key', 'recovery-key', 'toggle-key', 'run-action'];
+        const links = ['skip-link', 'wordmark', 'Workspace', 'How it works'];
         if (name !== 'webkit') assert.deepEqual(order, expected, 'Tab order');
-        else assert.deepEqual(order.filter((id) => !['wordmark', 'Workspace', 'How it works', 'skip-link'].includes(id)), expected.slice(5).toSpliced(0, 0, 'tab-encode'), 'Tab order (WebKit skips links by default)');
+        else assert.deepEqual(order.filter((id) => !links.includes(id)).slice(0, 7), expected.filter((id) => !links.includes(id)), 'Tab order (WebKit skips links by default)');
 
         await page.getByRole('tab', { name: 'Encode' }).focus();
         await page.keyboard.press('ArrowRight');
@@ -464,7 +465,7 @@ try {
           await status(page2, '#file-name', 'hello-pixelcipher.png');
 
           // Clipboard reading is not granted here: the button falls back to manual entry.
-          await page2.getByRole('button', { name: 'User Paste' }).click();
+          await page2.getByRole('button', { name: 'Paste key' }).click();
           await status(page2, '#key-help', 'Clipboard access is unavailable');
           assert.equal(await page2.evaluate(() => document.activeElement.id), 'recovery-key');
 
@@ -480,7 +481,7 @@ try {
           if (name === 'chromium') {
             await fresh.grantPermissions(['clipboard-read', 'clipboard-write']);
             await page2.evaluate((value) => navigator.clipboard.writeText(value), key);
-            await page2.getByRole('button', { name: 'User Paste' }).click();
+            await page2.getByRole('button', { name: 'Paste key' }).click();
             await page2.waitForFunction((value) => document.querySelector('#recovery-key').value === value, key);
             assert.equal(await page2.locator('#recovery-key').getAttribute('type'), 'password', 'Pasted key stays masked');
           } else {
@@ -528,14 +529,14 @@ try {
       }
     });
 
-    await test(`${name}: User Paste applies only the latest clipboard request`, async () => {
+    await test(`${name}: Paste key applies only the latest clipboard request`, async () => {
       const browser = await engine.launch();
       const context = await browser.newContext();
       try {
         const page = await openPage(context);
         await page.evaluate(controllableClipboard);
         await page.getByRole('tab', { name: 'Decode' }).click();
-        const paste = page.getByRole('button', { name: 'User Paste' });
+        const paste = page.getByRole('button', { name: 'Paste key' });
         const key = page.getByLabel('Recovery key', { exact: true });
         const help = page.locator('#key-help');
         const live = page.locator('#live-status');

@@ -14,7 +14,8 @@ const tabs = [...document.querySelectorAll('[role="tab"]')];
 const number = new Intl.NumberFormat('en');
 const samplePath = '/assets/atlantic-light.jpg';
 const fileTypes = 'image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp';
-const panel = select('workspace');
+const panel = select('work-panel');
+const workspace = select('workspace');
 const form = select('work-form');
 const controls = select('form-controls');
 const message = select('message');
@@ -32,7 +33,7 @@ const stageItems = [...document.querySelectorAll('#decode-stages li')];
 const STAGES = ['read', 'derive', 'decrypt', 'done'];
 const PASTE_FALLBACK = 'Clipboard access is unavailable. Paste into the key field with Ctrl+V or ⌘V, or type the key.';
 const PASTE_EMPTY = 'The clipboard is empty. Copy the recovery key, then paste or type it here.';
-// Each User Paste click is a request; only the latest may touch the field, focus, or feedback.
+// Each Paste key click is a request; only the latest may touch the field, focus, or feedback.
 const pasteRequests = createLatestGate();
 let pasteTimer = 0;
 function invalidatePaste() {
@@ -95,7 +96,13 @@ function render() {
   count.textContent = `${number.format(size)} ${size === 1 ? 'byte' : 'bytes'}`;
   count.classList.toggle('over-capacity', overCapacity);
 
-  select('form-title').textContent = encode ? 'Encode a message' : 'Decode a message';
+  select('form-title').textContent = encode ? 'Hide a message' : 'Reveal a message';
+  select('panel-intro').textContent = encode
+    ? 'Encrypted with your key. Nothing leaves this browser.'
+    : 'Open the PNG you received and enter its key.';
+  const meter = select('capacity-meter');
+  meter.style.setProperty('--fill', image ? String(Math.min(1, size / Math.max(1, image.capacity))) : '0');
+  meter.classList.toggle('over-capacity', overCapacity);
   select('message-field').hidden = !encode;
   select('generate-key').hidden = !encode;
   select('paste-key').hidden = encode;
@@ -103,8 +110,8 @@ function render() {
 
   keyInput.placeholder = encode ? 'Enter a key or generate one' : 'Paste or type the original key';
   select('key-help').textContent = state.keyNote || (encode
-    ? 'Use 16 or more characters. Keep the key separate from the PNG.'
-    : 'Enter the exact key used to encode this PNG.');
+    ? 'At least 16 characters. Share it separately from the PNG.'
+    : 'Use the exact key that encoded this PNG.');
   select('key-help').classList.toggle('attention', Boolean(state.keyNote));
 
   controls.disabled = state.working;
@@ -135,6 +142,13 @@ function render() {
   select('capacity-value').title = image ? `${number.format(image.capacity)} bytes` : '';
 
   select('encode-result').hidden = !encode || !result || state.working;
+  // Once the PNG exists, downloading it is the next step, so the encode button steps back.
+  workspace.dataset.done = String(Boolean(encode && result && !state.working));
+  // The image frame takes the picture's own proportions, so the label and shadow sit on the image.
+  imageWindow.style.setProperty('--ar', image ? String(image.width / image.height) : '1.5');
+  const tag = select('stage-tag');
+  tag.hidden = !encode || !image || state.loading || state.working;
+  tag.textContent = result ? 'Encoded PNG' : 'Original';
   select('decode-result').hidden = encode || !result;
   select('decode-stages').hidden = encode || !state.stage;
   const reached = STAGES.indexOf(state.stage);
