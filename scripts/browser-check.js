@@ -10,7 +10,7 @@ import { chromium, firefox, webkit } from 'playwright';
 
 const config = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8'));
 const expectedPaths = new Set([
-  '/', '/app.js', '/steganography.js', '/images.js', '/styles.css', '/assets/mark.png',
+  '/', '/app.js', '/steganography.js', '/images.js', '/pixelate.js', '/effects.js', '/styles.css', '/assets/mark.png',
   '/assets/atlantic-light.jpg', '/assets/inter.woff2', '/assets/jetbrains-mono.woff2',
 ]);
 const checks = { chromium, firefox, webkit };
@@ -37,9 +37,60 @@ const pngMagic = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 async function openPage(context) {
   const page = await context.newPage();
   await page.goto(origin);
-  await page.waitForFunction(() => document.querySelector('#capacity-value').textContent.endsWith('kB'));
+  await page.waitForFunction(() => document.querySelector('#capacity-value').textContent.endsWith('kB') &&
+    !document.documentElement.classList.contains('reveal'));
   await page.evaluate(() => document.fonts.ready);
   return page;
+}
+
+// Records effect layers, decode stages, and the end of the dot matrix reveal.
+const watchEffects = () => {
+  window.__fx = { layers: [], stages: [], revealEnded: null };
+  document.addEventListener('DOMContentLoaded', () => {
+    new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (node.classList?.contains('fx-layer')) window.__fx.layers.push({ kind: node.className, at: performance.now() });
+        }
+        const stage = record.target.dataset?.stage;
+        if (record.attributeName === 'data-state' && record.target.dataset.state === 'active' && window.__fx.stages.at(-1) !== stage) {
+          window.__fx.stages.push(stage);
+        }
+        if (record.attributeName === 'class' && record.target === document.documentElement &&
+          !document.documentElement.classList.contains('reveal') && window.__fx.revealEnded === null) {
+          window.__fx.revealEnded = performance.now();
+        }
+      }
+    }).observe(document.documentElement, { attributes: true, childList: true, subtree: true, attributeFilter: ['data-state', 'class'] });
+  });
+};
+
+// Checks that a downloaded PNG has the expected size and is pixelated: every
+// visible pixel in a tile matches the tile's first pixel except for the LSB.
+async function pixelation(page, bytes, tile) {
+  return page.evaluate(async ({ bytes, tile }) => {
+    const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: 'image/png' }));
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    context.drawImage(bitmap, 0, 0);
+    const { data, width, height } = context.getImageData(0, 0, canvas.width, canvas.height);
+    let worst = 0;
+    for (let ty = 0; ty < height; ty += tile) {
+      for (let tx = 0; tx < width; tx += tile) {
+        const first = (ty * width + tx) * 4;
+        for (let y = ty; y < Math.min(ty + tile, height); y++) {
+          for (let x = tx; x < Math.min(tx + tile, width); x++) {
+            const i = (y * width + x) * 4;
+            if (data[i + 3] !== 255) continue;
+            for (let c = 0; c < 3; c++) worst = Math.max(worst, Math.abs(data[i + c] - data[first + c]));
+          }
+        }
+      }
+    }
+    return { width, height, worst };
+  }, { bytes: Array.from(bytes), tile });
 }
 
 function filePayload(name, buffer, mimeType = 'image/png') {
@@ -139,6 +190,8 @@ async function decode(page, payload, key) {
 }
 
 const exported = new Map();
+const playback = {};
+const fixture = (name) => readFile(new URL(`../test/fixtures/${name}`, import.meta.url));
 let webp;
 try {
   await test('Static deployment config, headers, and public-file boundary', async () => {
@@ -315,7 +368,150 @@ try {
         await browser.close();
       }
     });
+
+    await test(`${name}: "hello" animation flow, pixelated export, paste fallback, legacy PNGs`, async () => {
+      const browser = await engine.launch();
+      const failures = [];
+      const metrics = {};
+      const context = await browser.newContext({ acceptDownloads: true });
+      await context.addInitScript(watchEffects);
+      const requests = trackRequests(context, failures);
+      try {
+        const page = await openPage(context);
+        page.on('pageerror', (error) => failures.push(error.message));
+        metrics.revealMs = Math.round(await page.evaluate(() => window.__fx.revealEnded));
+        const before = requests.length;
+        const httpOnly = /^https?:\/\//;
+        await context.route(httpOnly, (route) => route.abort('internetdisconnected'));
+
+        await page.getByLabel('Secret message').fill('hello');
+        await page.getByRole('button', { name: 'Generate key' }).click();
+        const key = await page.getByLabel('Recovery key', { exact: true }).inputValue();
+        let started = Date.now();
+        await page.getByRole('button', { name: 'Encode message' }).click();
+        assert.ok(await page.locator('#encode-result').isHidden(), 'Download waits for the animation to settle');
+        await status(page, '#encode-result', 'Message encoded');
+        metrics.encodeMs = Date.now() - started;
+        assert.equal(await page.locator('.fx-layer').count(), 0, 'Encode overlay removed after settling');
+        assert.equal(await page.locator('#badge-label').textContent(), 'Encoded PNG');
+        const png = await savePng(page, `${name}-hello`);
+        const look = await pixelation(page, png, 16);
+        assert.deepEqual([look.width, look.height], [1536, 1024], 'Export keeps the cover dimensions');
+        assert.ok(look.worst <= 1, `Export is pixelated in 16 px tiles (max in-tile difference ${look.worst})`);
+
+        // Changing modes mid-animation cancels the overlay; the encode still finishes.
+        await page.getByLabel('Secret message').fill('hello');
+        await page.getByRole('button', { name: 'Encode message' }).click();
+        await page.waitForFunction(() => document.querySelector('.fx-layer'));
+        await page.getByRole('tab', { name: 'Decode' }).click();
+        assert.equal(await page.locator('.fx-layer').count(), 0, 'Switching modes cancels the animation');
+        await page.getByRole('tab', { name: 'Encode' }).click();
+        await status(page, '#encode-result', 'Message encoded');
+        const encodeLayers = await page.evaluate(() => window.__fx.layers.length);
+        assert.ok(encodeLayers >= 2, 'Each encode drew an overlay');
+        assert.equal(requests.length, before, 'Encoding made zero HTTP requests');
+        await context.unroute(httpOnly);
+
+        const fresh = await browser.newContext();
+        await fresh.addInitScript(watchEffects);
+        const freshRequests = trackRequests(fresh, failures);
+        try {
+          const page2 = await openPage(fresh);
+          page2.on('pageerror', (error) => failures.push(error.message));
+          const freshBefore = freshRequests.length;
+          await fresh.route(httpOnly, (route) => route.abort('internetdisconnected'));
+          await page2.getByRole('tab', { name: 'Decode' }).click();
+          await upload(page2, filePayload('hello-pixelcipher.png', png));
+          await status(page2, '#file-name', 'hello-pixelcipher.png');
+
+          // Clipboard reading is not granted here: the button falls back to manual entry.
+          await page2.getByRole('button', { name: 'Paste key' }).click();
+          await status(page2, '#key-help', 'Clipboard access is unavailable');
+          assert.equal(await page2.evaluate(() => document.activeElement.id), 'recovery-key');
+
+          await page2.getByLabel('Recovery key', { exact: true }).fill(wrongKey);
+          await page2.getByRole('button', { name: 'Decode message' }).click();
+          await status(page2, '#form-error', 'incorrect or the image was altered');
+          assert.ok(await page2.locator('#decode-result').isHidden(), 'Wrong key reveals no text');
+          assert.equal(await page2.locator('#decoded-message').inputValue(), '');
+          assert.ok(await page2.locator('#preview-image').isVisible(), 'Uploaded image stays visible');
+          assert.equal(await page2.locator('.fx-layer').count(), 0);
+          await page2.evaluate(() => { window.__fx.stages.length = 0; window.__fx.layers.length = 0; });
+
+          if (name === 'chromium') {
+            await fresh.grantPermissions(['clipboard-read', 'clipboard-write']);
+            await page2.evaluate((value) => navigator.clipboard.writeText(value), key);
+            await page2.getByRole('button', { name: 'Paste key' }).click();
+            await page2.waitForFunction((value) => document.querySelector('#recovery-key').value === value, key);
+            assert.equal(await page2.locator('#recovery-key').getAttribute('type'), 'password', 'Pasted key stays masked');
+          } else {
+            await page2.getByLabel('Recovery key', { exact: true }).fill(key);
+          }
+          started = Date.now();
+          await page2.getByRole('button', { name: 'Decode message' }).click();
+          await status(page2, '#decode-result', 'Message recovered');
+          metrics.decodeMs = Date.now() - started;
+          assert.equal(await page2.getByLabel('Recovered message').inputValue(), 'hello');
+          const fx = await page2.evaluate(() => window.__fx);
+          metrics.stages = fx.stages.join('>');
+          assert.deepEqual(fx.stages, ['read', 'derive', 'decrypt'], `Stages follow the real decode: ${fx.stages}`);
+          assert.deepEqual(fx.layers.map(({ kind }) => kind), ['fx-layer', 'fx-layer fx-text'], 'Depixelate then text reveal');
+          await page2.waitForFunction(() => !document.querySelector('.fx-layer'));
+          assert.ok(await page2.locator('#decode-stages').isHidden());
+          if (name === 'chromium') {
+            await page2.getByRole('button', { name: 'Copy message' }).click();
+            assert.equal(await page2.evaluate(() => navigator.clipboard.readText()), 'hello');
+          }
+          assert.equal(await page2.locator('#decoded-message').evaluate((field) => {
+            field.focus();
+            field.select();
+            return field.value.slice(field.selectionStart, field.selectionEnd);
+          }), 'hello', 'Recovered text is selectable');
+
+          // Older exports: a real pre-animation export and a short-key v1 payload.
+          await decode(page2, filePayload('legacy-v1-export.png', await fixture('legacy-v1-export.png')), 'legacy fixture recovery key 01');
+          await status(page2, '#decode-result', 'Message recovered');
+          assert.equal(await page2.getByLabel('Recovered message').inputValue(), 'Legacy export ✓ hello');
+          await decode(page2, filePayload('legacy-v1-short-key.png', await fixture('legacy-v1-short-key.png')), 'short-k3y');
+          await status(page2, '#decode-result', 'Message recovered');
+          assert.equal(await page2.getByLabel('Recovered message').inputValue(), 'short legacy key');
+          assert.equal(freshRequests.length, freshBefore, 'Decoding made zero HTTP requests');
+        } finally {
+          await fresh.close();
+        }
+        assert.deepEqual(failures, []);
+        playback[name] = metrics;
+      } finally {
+        await browser.close();
+      }
+    });
+
+    await test(`${name}: reduced motion skips every animation`, async () => {
+      const browser = await engine.launch();
+      const context = await browser.newContext({ reducedMotion: 'reduce' });
+      await context.addInitScript(watchEffects);
+      try {
+        const page = await openPage(context);
+        assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.hero')).maskImage ?? 'none'), 'none');
+        await page.getByLabel('Secret message').fill('hello');
+        await page.getByLabel('Recovery key', { exact: true }).fill(customKey);
+        await page.getByRole('button', { name: 'Encode message' }).click();
+        await status(page, '#encode-result', 'Message encoded');
+        await page.getByRole('button', { name: 'Open in Decode' }).click();
+        await status(page, '#file-name', 'pixelcipher.png');
+        await page.getByLabel('Recovery key', { exact: true }).fill(customKey);
+        await page.getByRole('button', { name: 'Decode message' }).click();
+        await status(page, '#decode-result', 'Message recovered');
+        assert.equal(await page.getByLabel('Recovered message').inputValue(), 'hello');
+        const fx = await page.evaluate(() => window.__fx);
+        assert.deepEqual(fx.layers, [], 'No animation layers with reduced motion');
+        assert.deepEqual(fx.stages, ['read', 'derive', 'decrypt'], `Stages still report progress: ${fx.stages}`);
+      } finally {
+        await browser.close();
+      }
+    });
   }
+  console.log('Playback', JSON.stringify(playback));
 } finally {
   server.kill();
   await stopped;

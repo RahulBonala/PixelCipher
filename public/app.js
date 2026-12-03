@@ -1,5 +1,12 @@
-import { embedMessage, extractMessage, generateKey, KEY_LENGTH_ERROR, messageBytes, SteganographyError, validRecoveryKey } from './steganography.js';
+import {
+  DECODE_KEY_ERROR, embedMessage, extractMessage, generateKey, KEY_LENGTH_ERROR, MAX_KEY_LENGTH, messageBytes,
+  SteganographyError, validDecodeKey, validRecoveryKey,
+} from './steganography.js';
 import { encodedFilename, MAX_IMAGE_PIXELS, readImage, writePng } from './images.js';
+import { pixelateInSlices, tileSize } from './pixelate.js';
+import {
+  cancelEffects, decodeEffect, encodeEffect, prefersReducedMotion, revealText, wait, yieldTask, yieldToPaint,
+} from './effects.js';
 
 const select = (id) => document.getElementById(id);
 const tabs = [...document.querySelectorAll('[role="tab"]')];
@@ -18,12 +25,20 @@ const action = select('run-action');
 const errorNotice = select('form-error');
 const liveStatus = select('live-status');
 const guide = select('guide');
+const imageWindow = select('image-window');
+const badge = select('preview-badge');
+const stageItems = [...document.querySelectorAll('#decode-stages li')];
+const STAGES = ['read', 'derive', 'decrypt', 'done'];
+const PASTE_FALLBACK = 'Clipboard access is unavailable. Paste into the key field with Ctrl+V or ⌘V, or type the key.';
 const copyTimers = new WeakMap();
 const isEncode = () => activeMode === 'encode';
 message.maxLength = Math.floor(MAX_IMAGE_PIXELS * 3 / 8);
 
 function createState() {
-  return { image: null, key: '', showKey: false, error: '', invalid: null, result: null, loading: false, working: false, request: 0 };
+  return {
+    image: null, key: '', showKey: false, keyNote: '', error: '', invalid: null, result: null,
+    loading: false, working: false, stage: '', request: 0,
+  };
 }
 
 const states = { encode: createState(), decode: createState() };
@@ -83,12 +98,14 @@ function render() {
   select('browse-files').hidden = state.loading;
   select('message-field').hidden = !encode;
   select('generate-key').hidden = !encode;
+  select('paste-key').hidden = encode;
   select('use-sample').hidden = !encode || Boolean(image?.sample) || state.loading;
 
   keyInput.placeholder = encode ? 'Enter a key or generate one' : 'Paste or type the original recovery key';
-  select('key-help').textContent = encode
+  select('key-help').textContent = state.keyNote || (encode
     ? 'Use 16+ characters or generate a key. Save it separately from the PNG.'
-    : 'Use the exact key entered when the message was encoded.';
+    : 'Use the exact key entered when the message was encoded.');
+  select('key-help').classList.toggle('attention', Boolean(state.keyNote));
 
   controls.disabled = state.working;
   action.disabled = state.loading || state.working;
@@ -106,7 +123,7 @@ function render() {
   preview.classList.toggle('sample-preview', Boolean(image?.sample));
   select('empty-preview').hidden = Boolean(image);
   select('preview-badge').hidden = !image;
-  select('badge-label').textContent = encode && result
+  select('badge-label').textContent = encode && result && !state.working
     ? 'Encoded PNG'
     : image?.sample ? 'Sample image' : encode ? 'Cover image' : 'Encoded image';
   select('preview-file').hidden = !image;
@@ -122,8 +139,14 @@ function render() {
   select('preview-note-text').textContent = encode
     ? 'Keep the exported PNG intact. Resizing or compressing it can destroy the hidden message.'
     : 'Choose the original exported PNG. An edited or recompressed image may have lost the hidden message.';
-  select('encode-result').hidden = !encode || !result;
+  select('encode-result').hidden = !encode || !result || state.working;
   select('decode-result').hidden = encode || !result;
+  select('decode-stages').hidden = encode || !state.stage;
+  const reached = STAGES.indexOf(state.stage);
+  for (const item of stageItems) {
+    const index = STAGES.indexOf(item.dataset.stage);
+    item.dataset.state = index < reached ? 'done' : index === reached ? 'active' : 'pending';
+  }
   const download = select('download-png');
   if (encode && result) {
     download.href = result.url;
@@ -138,6 +161,7 @@ function render() {
 }
 
 function switchMode(mode) {
+  cancelEffects();
   activeMode = mode;
   dragDepth = 0;
   dropZone.classList.remove('dragging');
@@ -184,6 +208,7 @@ async function setImage(mode, getFile, sample = false) {
   const state = states[mode];
   if (state.working) return false;
   const request = ++state.request;
+  if (state === current()) cancelEffects();
   clearError(state);
   state.loading = true;
   if (state === current()) render();
@@ -288,6 +313,7 @@ for (const event of ['dragover', 'drop']) {
 message.addEventListener('input', changeInput);
 keyInput.addEventListener('input', () => {
   current().key = keyInput.value;
+  current().keyNote = '';
   changeInput();
 });
 select('toggle-key').addEventListener('click', () => {
@@ -317,30 +343,65 @@ form.addEventListener('submit', async (event) => {
   if (encode && messageBytes(text) > image.capacity) {
     return fail(state, 'The message is too large for this image. Shorten it or use a larger image.', message, true);
   }
-  if (!validRecoveryKey(key)) {
-    return fail(state, encode ? KEY_LENGTH_ERROR : 'Enter the original recovery key (16–512 characters).', keyInput, true);
+  if (!(encode ? validRecoveryKey : validDecodeKey)(key)) {
+    return fail(state, encode ? KEY_LENGTH_ERROR : DECODE_KEY_ERROR, keyInput, true);
   }
 
   discardResult(state);
   clearError(state);
+  cancelEffects();
   const hadFocus = form.contains(document.activeElement);
+  const tile = tileSize(image.width, image.height);
   state.working = true;
+  state.stage = '';
   render();
+  liveStatus.textContent = encode ? 'Encoding…' : 'Decoding…';
   try {
     if (encode) {
-      const pixels = await embedMessage(image.data, text, key);
-      const blob = await writePng(pixels, image.width, image.height);
-      state.result = { blob, url: URL.createObjectURL(blob), name: encodedFilename(image.name), key };
+      // Validated above; animate while pixelating, encrypting, embedding and writing the PNG.
+      const effect = encodeEffect(imageWindow, { source: preview, width: image.width, height: image.height, tile, before: badge });
+      try {
+        const cover = await pixelateInSlices(image.data, image.width, image.height, tile, yieldTask);
+        const pixels = await embedMessage(cover, text, key);
+        const blob = await writePng(pixels, image.width, image.height);
+        state.result = { blob, url: URL.createObjectURL(blob), name: encodedFilename(image.name), key };
+        if (state === current()) {
+          render();
+          await preview.decode().catch(() => {});
+        }
+        await effect.settle();
+      } catch (error) {
+        effect.cancel();
+        throw error;
+      }
     } else {
-      state.result = { message: await extractMessage(image.data, key) };
+      const effect = decodeEffect(imageWindow, { image: preview, width: image.width, height: image.height, tile, before: badge });
+      try {
+        const message = await extractMessage(image.data, key, async (stage) => {
+          state.stage = stage;
+          if (state === current()) render();
+          await yieldToPaint();
+        });
+        state.stage = 'done';
+        if (state === current()) render();
+        await wait(prefersReducedMotion() ? 0 : 220);
+        await effect.success();
+        state.result = { message };
+      } catch (error) {
+        effect.cancel();
+        throw error;
+      }
     }
   } catch (error) {
     fail(state, error.message || 'Something went wrong while processing the image.',
       error instanceof SteganographyError && /key is incorrect/.test(error.message) ? keyInput : null);
   } finally {
     state.working = false;
+    state.stage = '';
     if (state === current()) {
       render();
+      liveStatus.textContent = state.result ? (encode ? 'Message encoded.' : 'Message recovered.') : '';
+      if (!encode && state.result) void revealText(select('decoded-message'));
       if (state.result && (hadFocus || document.activeElement === document.body)) {
         select(encode ? 'encoded-title' : 'decoded-title').focus();
       } else if (state.error && hadFocus && document.activeElement === document.body) {
@@ -381,6 +442,37 @@ select('copy-message').addEventListener('click', (event) => {
   const state = current();
   if (state.result) void copyValue(state.result.message, event.currentTarget, select('decoded-message'));
 });
+select('paste-key').addEventListener('click', async () => {
+  const state = current();
+  let done = false;
+  const fallback = (note = PASTE_FALLBACK) => {
+    if (done || state !== current()) return;
+    state.keyNote = note;
+    render();
+    keyInput.focus();
+    liveStatus.textContent = note;
+  };
+  // Some browsers wait for the user to confirm a paste prompt; offer manual paste meanwhile.
+  const timer = window.setTimeout(fallback, 1500);
+  try {
+    if (!navigator.clipboard?.readText) throw new Error('Clipboard reading is unavailable.');
+    // Match a manual paste into a single-line field: drop line breaks, respect maxlength.
+    const text = (await navigator.clipboard.readText()).replace(/[\r\n]+/g, '').slice(0, MAX_KEY_LENGTH);
+    window.clearTimeout(timer);
+    if (!text) return fallback('The clipboard is empty. Copy the recovery key, then paste or type it here.');
+    done = true;
+    if (state !== current() || state.working) return;
+    state.key = text;
+    keyInput.value = text;
+    state.keyNote = '';
+    changeInput();
+    liveStatus.textContent = 'Recovery key pasted.';
+  } catch {
+    window.clearTimeout(timer);
+    fallback();
+  }
+});
+
 select('try-decode').addEventListener('click', () => {
   const encoded = states.encode.result;
   if (!encoded || states.decode.working) return;
@@ -392,5 +484,16 @@ select('try-decode').addEventListener('click', () => {
   void setImage('decode', () => new File([encoded.blob], encoded.name, { type: 'image/png' }));
   keyInput.focus();
 });
+
+// Finish the dot matrix reveal: drop the mask once the workspace has sharpened.
+const root = document.documentElement;
+const endReveal = () => root.classList.remove('reveal');
+if (prefersReducedMotion()) endReveal();
+else {
+  select('workspace').addEventListener('animationend', (event) => {
+    if (event.target === event.currentTarget && !event.pseudoElement) endReveal();
+  });
+  window.setTimeout(endReveal, 2500);
+}
 
 void useSample();

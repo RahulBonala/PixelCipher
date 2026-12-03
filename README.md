@@ -2,7 +2,7 @@
 
 Hide text in images. Unlock with a key.
 
-PixelCipher converts a cover image into a downloadable PNG that carries an encrypted UTF-8 message. To recover the message, open that PNG in Decode and enter the original recovery key. Image processing and cryptography run in the browser.
+PixelCipher converts a cover image into a pixelated, downloadable PNG that carries an encrypted UTF-8 message. To recover the message, open that PNG in Decode and enter the original recovery key. Image processing and cryptography run in the browser.
 
 ## Run locally
 
@@ -10,10 +10,20 @@ Use Node.js 22 or newer. Run `npm start` and visit [localhost:4173](http://local
 
 1. Choose **Encode**. Use the sample or add a PNG, JPEG, or WebP.
 2. Enter a message. Generate a recovery key or enter your own phrase with at least 16 characters. Save the exact key separately.
-3. Select **Encode message** and download the PNG. Preserve the file’s pixels when transferring it.
-4. In **Decode**, open the downloaded PNG, enter the same recovery key, and select **Decode message**.
+3. Select **Encode message**. PixelCipher pixelates the cover, embeds the encrypted message, and enables **Download PNG**. Preserve the file’s pixels when transferring it.
+4. In **Decode**, open the downloaded PNG, enter the same recovery key (type it, paste it, or select **Paste key**), and select **Decode message**.
 
 The encode form accepts cover files up to 16 MB. The decode form accepts PNGs up to 52 MB so it can also read larger lossless exports. Both modes limit images to 4,096 pixels per side and 12 megapixels. Animated covers use their first frame. Opaque pixels determine capacity. Export re-renders the image as PNG, so source metadata and animation are stripped.
+
+The exported PNG keeps the cover’s dimensions and alpha channel but replaces each tile with its average colour. Tiles are about 1/96 of the longer side and at least 2 pixels. Pixelation is applied before embedding, so it never disturbs the hidden bits, and capacity is unchanged. The sharp original cannot be recovered from the export. New recovery keys need at least 16 characters. Decode accepts any key up to 512 characters, so PNGs made before that minimum existed still open.
+
+## Motion
+
+- On load, the hero and workspace start as a grid of glowing dots and sharpen into the interface.
+- Encode rebuilds the cover as a mosaic of abstract tiles in its own colours while the work runs, then settles on the encoded PNG.
+- Decode shows three stages, each tied to the real step: read payload, derive key, and verify and decrypt. On success, a display-only copy of the PNG briefly refines from blocks to a smoothed image and returns to the pixelated original. Tiles then dissolve to reveal the recovered text. A wrong key or damaged payload skips these animations and reveals nothing.
+
+The animations use cover colours and random positions only, never the message or key. They run on canvas overlays, stop when you switch modes or choose another image, and are skipped when the system asks for reduced motion.
 
 ## Deploy on Vercel
 
@@ -26,13 +36,17 @@ PixelCipher/
 ├── public/
 │   ├── assets/                  Sample image, favicon, and licensed fonts
 │   ├── app.js                   UI, input state, file handling, and clipboard
+│   ├── effects.js               Dot matrix, encode, decode, and text-reveal animations
 │   ├── images.js                Format checks, canvas, and PNG export
 │   ├── index.html               Encode, Decode, preview, and help panels
+│   ├── pixelate.js              Alpha-preserving tile pixelation of the cover
 │   ├── steganography.js         UTF-8, key derivation, encryption, and bit packing
 │   └── styles.css               Responsive layout and visual styles
 ├── scripts/
 │   └── browser-check.js         Browser and accessibility regression suite
 ├── test/
+│   ├── fixtures/                Version 1 PNGs exported before pixelation
+│   ├── format.test.js           Documented format, decode stages, and pixelation tests
 │   └── steganography.test.js    Core logic and input validation tests
 ├── package.json                 Local and test commands
 ├── package-lock.json            Pinned test tools
@@ -47,7 +61,7 @@ PixelCipher/
 
 1. **Prepare the cover.** Check the file signature and declared dimensions before calling the browser image decoder. Rasterize the first frame into an sRGB canvas and count the fully opaque pixels.
 2. **Encrypt the text.** Encode the message as UTF-8. Derive a 256-bit key with PBKDF2-HMAC-SHA-256, a fresh 16-byte salt, and 600,000 iterations. Encrypt with AES-256-GCM, a fresh 12-byte IV, and a 16-byte authentication tag. Authenticate the header as additional data.
-3. **Embed and export.** Walk the red, green, and blue channels of opaque pixels left to right, top to bottom. Write each payload byte most-significant bit first, using one least significant bit per channel. Write a lossless PNG.
+3. **Pixelate, embed, and export.** Replace each tile’s colour with its alpha-weighted average and leave alpha unchanged. Walk the red, green, and blue channels of opaque pixels left to right, top to bottom. Write each payload byte most-significant bit first, using one least significant bit per channel. Write a lossless PNG.
 4. **Recover.** Read the header first, reject invalid versions or lengths, derive the key from the supplied recovery key and stored salt, and authenticate the encrypted payload before presenting the message.
 
 | Offset | Bytes | Field |
@@ -59,7 +73,7 @@ PixelCipher/
 | 25 | 12 | AES-GCM IV |
 | 37 | Variable | AES-GCM ciphertext and 16-byte authentication tag |
 
-Capacity in plaintext bytes is `max(0, floor(opaque pixels × 3 / 8) − 53)`. The recovery key is supplied independently. The image contains the random salt and IV needed for decryption.
+The format is still version 1. Pixelation changes only how the cover looks, so PNGs exported by earlier releases decode unchanged. Capacity in plaintext bytes is `max(0, floor(opaque pixels × 3 / 8) − 53)`. The recovery key is supplied independently. The image contains the random salt and IV needed for decryption.
 
 ## Reproduce the checks
 
@@ -72,7 +86,7 @@ npm run test:browser
 npm audit
 ```
 
-Run the browser suite with `PIXELCIPHER_SCREENSHOTS` set to an existing directory to save the desktop and mobile previews. The tests use temporary files and a local server. See [the security review](./SECURITY-REVIEW.md) for findings and boundaries.
+The browser suite covers the full Encode and Decode flow with `hello`, the pixelated export, the clipboard fallback, the older PNGs in `test/fixtures/`, cancelled animations, and reduced motion. Run it with `PIXELCIPHER_SCREENSHOTS` set to an existing directory to save the desktop and mobile previews. The tests use temporary files and a local server. See [the security review](./SECURITY-REVIEW.md) for findings and boundaries.
 
 ## Independent release review
 

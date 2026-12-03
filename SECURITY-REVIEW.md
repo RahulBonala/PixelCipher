@@ -2,7 +2,7 @@
 
 ## Review scope
 
-The review covers the browser application, its local server, static Vercel configuration, development dependencies, and release archive. Images, messages, and recovery keys are held in browser memory. The app uses same-origin requests for static assets and has no analytics or network processing endpoint. Copying a key or message intentionally places it on the device clipboard.
+The review covers the browser application, its local server, static Vercel configuration, development dependencies, and release archive. Images, messages, and recovery keys are held in browser memory. The app uses same-origin requests for static assets and has no analytics or network processing endpoint. Copying a key or message intentionally places it on the device clipboard. **Paste key** reads the clipboard only when it is selected.
 
 ## Findings addressed
 
@@ -16,18 +16,25 @@ The review covers the browser application, its local server, static Vercel confi
 | Browser offline emulation blocked reads of local Blob objects in WebKit. | Block HTTP and HTTPS in the browser suite and separately assert that processing triggers zero network requests. Local image reads remain available during the check. |
 | Returning to the built-in sample after selecting another image could trigger an unnecessary HTTP request. | Keep the downloaded sample in page memory and verify that switching back works with HTTP blocked. |
 | Hosted headers could drift from the local server used for verification. | Read the Vercel response-header configuration in the local server and check the actual headers in the browser suite. |
+| Decode required a 16-character key, so version 1 PNGs made by an earlier draft with a shorter key could not be opened. The minimum only matters when choosing a key. | Decode accepts any key of 1–512 characters; encode still requires 16. Added a unit test that builds a payload from the documented layout and browser checks against a short-key PNG and a real pre-pixelation export. |
+| Encode and decode animations could leak the plaintext or key if drawn from them, or keep running after the user moved on. | Overlays use only cover colours and random positions. Recovered text first appears in the result field. Layers are cancelled on mode or image changes, skipped for reduced motion, and never shown after a failed decode. |
+| Reading the clipboard can surface unrelated data. | Read it only when **Paste key** is selected, keep the pasted key masked, strip line breaks as a manual paste does, and fall back to manual entry when access is denied or a prompt is pending. |
 
 ## Operating boundaries
 
 - The least significant bit format is detectable. A person who finds the payload can make offline key guesses. Use a generated key or a high-entropy phrase and share it separately.
+- Pixelation is visual. It does not hide that an image carries a payload, and the sharp cover cannot be recovered from an export.
 - Rescaling, lossy re-encoding, or other changes to the payload-bearing pixels can make recovery impossible. Pixel changes outside the embedded payload are outside the authenticated data.
 - The hosting origin, browser, operating system, and installed extensions are part of the trust boundary. The app cannot recover a lost key, protect the device clipboard, or defend against a compromised browser or host.
+- Firefox opens some truncated PNGs that Chromium and WebKit reject. The missing rows are treated as transparent, so decode still fails closed.
+- Browser settings that block reading canvas pixels, such as Firefox’s strictest fingerprinting protection, leave the image with zero capacity. Firefox’s canvas randomization was tested and still recovered the message.
+- Browsers may offer to save the masked recovery key field in a password manager. Saving it is the user’s choice.
 - Tests run against the shipped static files on localhost. Account-level Vercel settings and the final deployed URL are outside that test scope.
 
 ## Verification results
 
-- Six core tests passed, covering bit placement, Unicode, exact capacity, transparent pixels, malformed input, and wrong or corrupted payloads.
-- The full browser suite passed in Chromium 149, Firefox 151, and WebKit 26.5. It covered live input validation, encoding, actual download, recovery in a fresh session, cross-browser PNG recovery, keyboard navigation, clipboard handling, and blocked HTTP and HTTPS during processing.
-- Tested layout widths ranged from 320 to 1,440 pixels. Automated axe checks reported zero violations in the tested Encode and Decode states.
-- The HTTP checks confirmed the configured headers and that requests for project files outside the public directory were rejected.
+- Nine core tests passed. They cover bit placement, Unicode, exact capacity, transparent pixels, malformed input, wrong or corrupted payloads, a payload built from the documented version 1 layout with a short legacy key, the decode stage order, and alpha-preserving pixelation.
+- All ten browser tests passed in Chromium 149, Firefox 151, and WebKit 26.5. In each engine they covered encoding `hello` with an actual download and a pixelated 1,536 × 1,024 PNG; a wrong key and then the correct key in a fresh session; Paste key with and without clipboard access; both legacy fixtures; a cancelled animation; reduced motion; cross-browser PNG recovery; keyboard navigation; and zero HTTP or HTTPS requests during processing.
+- Tested layout widths ranged from 320 to 1,440 pixels, including 200% and 400% zoom. Automated axe checks reported zero violations in the tested Encode and Decode states.
+- The HTTP checks confirmed the configured headers and that requests for project files outside the public directory were rejected. `vercel.json` validated against Vercel’s published schema.
 - The npm advisory audit reported zero known vulnerabilities for the pinned development package tree.

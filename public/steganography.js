@@ -14,6 +14,7 @@ const ITERATIONS = 600_000;
 export const MIN_KEY_LENGTH = 16;
 export const MAX_KEY_LENGTH = 512;
 export const KEY_LENGTH_ERROR = 'Use a recovery key of 16–512 characters or generate one.';
+export const DECODE_KEY_ERROR = 'Enter the original recovery key (up to 512 characters).';
 
 export class SteganographyError extends Error {}
 
@@ -30,6 +31,12 @@ export function validRecoveryKey(key) {
   return Array.from(key.trim()).length >= MIN_KEY_LENGTH && key.length <= MAX_KEY_LENGTH;
 }
 
+// New keys need 16+ characters. Decoding accepts any key the v1 format can hold,
+// so PNGs made before that minimum existed stay recoverable.
+export function validDecodeKey(key) {
+  return key.length > 0 && key.length <= MAX_KEY_LENGTH;
+}
+
 export function messageCapacity(pixels) {
   let opaquePixels = 0;
   for (let alpha = 3; alpha < pixels.length; alpha += 4) {
@@ -39,7 +46,10 @@ export function messageCapacity(pixels) {
 }
 
 async function deriveKey(recoveryKey, salt, usage) {
-  if (!validRecoveryKey(recoveryKey)) throw new SteganographyError(KEY_LENGTH_ERROR);
+  const decoding = usage === 'decrypt';
+  if (!(decoding ? validDecodeKey : validRecoveryKey)(recoveryKey)) {
+    throw new SteganographyError(decoding ? DECODE_KEY_ERROR : KEY_LENGTH_ERROR);
+  }
   const subtle = globalThis.crypto?.subtle;
   if (!subtle) {
     throw new SteganographyError('Open PixelCipher through localhost or HTTPS to use encryption.');
@@ -121,7 +131,11 @@ export async function embedMessage(pixels, message, recoveryKey) {
   return output;
 }
 
-export async function extractMessage(pixels, recoveryKey) {
+// onStage is awaited before each real step ('read', 'derive', 'decrypt') so a UI
+// can show progress that follows the actual work.
+export async function extractMessage(pixels, recoveryKey, onStage = async () => {}) {
+  if (!validDecodeKey(recoveryKey)) throw new SteganographyError(DECODE_KEY_ERROR);
+  await onStage('read');
   const capacity = messageCapacity(pixels);
   const missingPayload = 'No PixelCipher message found. Choose the original encoded PNG.';
   if (capacity === 0) throw new SteganographyError(missingPayload);
@@ -142,8 +156,10 @@ export async function extractMessage(pixels, recoveryKey) {
   const ciphertext = stream.read(length);
   const salt = header.subarray(SALT_OFFSET, IV_OFFSET);
   const iv = header.subarray(IV_OFFSET);
+  await onStage('derive');
   const key = await deriveKey(recoveryKey, salt, 'decrypt');
 
+  await onStage('decrypt');
   try {
     const plaintext = await globalThis.crypto.subtle.decrypt(
       { name: 'AES-GCM', iv, additionalData: header, tagLength: TAG_BYTES * 8 },
