@@ -1,187 +1,136 @@
 <!doctype html>
-<html lang="en" class="reveal">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Hide an encrypted message inside an image and reveal it with a separate recovery key.">
-  <meta name="theme-color" content="#101513">
+  <meta name="description" content="Hide an encrypted message inside an image and recover it with a separate key. Everything runs in your browser.">
+  <meta name="theme-color" content="#1c2124">
   <title>PixelCipher · Image Steganography</title>
-  <link rel="icon" href="./assets/mark.png" type="image/png">
-  <link rel="stylesheet" href="./styles.css">
-  <script type="module" src="./app.js"></script>
+  <link rel="icon" href="/assets/mark.png" type="image/png">
+  <!-- Every font is fetched up front so encoding and decoding never trigger a request later. -->
+  <link rel="preload" href="/assets/atkinson-next.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/atkinson-next-ext.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/atkinson-mono.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
 </head>
-<body>
+<body class="opening">
+  <!-- Pixelation filters for the opening. Each blurs the live page, samples one colour per block,
+       and fills the block with it, so every block shows roughly the average of its area. -->
+  <svg class="px-filters" width="0" height="0" aria-hidden="true" focusable="false">
+    <filter id="px24" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="8" result="soft"/><feFlood x="11" y="11" width="2" height="2"/><feComposite width="24" height="24"/><feTile result="grid"/>
+      <feComposite in="soft" in2="grid" operator="in"/><feMorphology operator="dilate" radius="12"/>
+    </filter>
+    <filter id="px12" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="4" result="soft"/><feFlood x="5" y="5" width="2" height="2"/><feComposite width="12" height="12"/><feTile result="grid"/>
+      <feComposite in="soft" in2="grid" operator="in"/><feMorphology operator="dilate" radius="6"/>
+    </filter>
+    <filter id="px6" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="2" result="soft"/><feFlood x="2" y="2" width="2" height="2"/><feComposite width="6" height="6"/><feTile result="grid"/>
+      <feComposite in="soft" in2="grid" operator="in"/><feMorphology operator="dilate" radius="3"/>
+    </filter>
+    <filter id="px3" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="1" result="soft"/><feFlood x="1" y="1" width="1" height="1"/><feComposite width="3" height="3"/><feTile result="grid"/>
+      <feComposite in="soft" in2="grid" operator="in"/><feMorphology operator="dilate" radius="1.5"/>
+    </filter>
+  </svg>
   <a class="skip-link" href="#workspace">Skip to workspace</a>
-  <header class="site-header">
-    <div class="shell topbar">
-      <a class="wordmark" href="./" aria-label="PixelCipher home">
-        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+  <header class="nav">
+    <div class="nav-inner">
+      <a class="wordmark" href="/" aria-label="PixelCipher home">
+        <span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
         PixelCipher
       </a>
-      <div class="header-actions">
-        <span class="local-status"><i aria-hidden="true"></i> Local processing</span>
-        <button type="button" id="open-guide" class="quiet-button"><span class="icon icon-help" aria-hidden="true">?</span> How it works</button>
+      <div class="mode-switch" role="tablist" aria-label="Mode">
+        <button type="button" id="tab-encode" role="tab" aria-selected="true" aria-controls="workspace">Encode</button>
+        <button type="button" id="tab-decode" role="tab" aria-selected="false" aria-controls="workspace" tabindex="-1">Decode</button>
       </div>
+      <nav class="nav-links" aria-label="Site">
+        <a href="/" aria-current="page">Workspace</a>
+        <a href="/how-it-works">How it works</a>
+      </nav>
     </div>
   </header>
 
-  <main class="shell">
-    <section class="hero" aria-labelledby="page-heading">
-      <div class="hero-copy">
-        <p class="eyebrow"><span class="eyebrow-mark" aria-hidden="true"></span> Image steganography</p>
-        <h1 id="page-heading">Hide text in images. <em>Unlock with a key.</em></h1>
-      </div>
-      <figure class="bit-figure" role="img" aria-label="Least significant bit example. The last bit of binary 10110100 changes from zero to one.">
-        <figcaption>Least significant bit</figcaption>
-        <div class="bit-equation" aria-hidden="true">
-          <span>1011010<b class="bit-before">0</b></span>
-          <span class="bit-arrow">→</span>
-          <span>1011010<b class="bit-after">1</b></span>
+  <main class="workspace" id="workspace" role="tabpanel" aria-labelledby="tab-encode" tabindex="-1">
+    <div class="controls">
+      <h1 class="visually-hidden" id="form-title">Encode a message</h1>
+      <form id="work-form" novalidate autocomplete="off">
+        <fieldset id="form-controls">
+          <legend class="visually-hidden">Image, message, and recovery key</legend>
+          <div class="field">
+            <div class="field-row">
+              <span class="label" id="image-label">Image</span>
+              <button type="button" id="use-sample" class="link-button" hidden>Use sample image</button>
+            </div>
+            <input type="file" id="image-input" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" hidden>
+            <button type="button" class="file-button" id="drop-zone" aria-labelledby="image-label file-name" aria-describedby="file-info">
+              <span class="file-icon" aria-hidden="true"></span>
+              <span class="file-text">
+                <span id="file-name">Choose image</span>
+                <span id="file-info">PNG, JPEG, or WebP up to 16 MB</span>
+              </span>
+              <span class="file-action" aria-hidden="true" id="file-action">Change</span>
+            </button>
+          </div>
+
+          <div class="field" id="message-field">
+            <div class="field-row">
+              <label class="label" for="message">Secret message</label>
+              <span class="count" id="message-count"><span id="byte-count">0 bytes</span> of <span id="capacity-value">—</span></span>
+            </div>
+            <textarea id="message" rows="2" placeholder="Type the message to hide" spellcheck="false" aria-describedby="message-count"></textarea>
+          </div>
+
+          <div class="field">
+            <div class="field-row">
+              <label class="label" for="recovery-key">Recovery key</label>
+              <button type="button" id="generate-key" class="link-button">Generate key</button>
+              <button type="button" id="paste-key" class="link-button" aria-controls="recovery-key" hidden>User Paste</button>
+            </div>
+            <div class="key-field">
+              <input id="recovery-key" type="password" maxlength="512" placeholder="Enter a key or generate one" aria-describedby="key-help" spellcheck="false" autocapitalize="none">
+              <button class="icon-button" type="button" id="toggle-key" aria-label="Show key" aria-controls="recovery-key"><span class="eye" aria-hidden="true"></span></button>
+            </div>
+            <p class="hint" id="key-help">Use 16 or more characters. Keep the key separate from the PNG.</p>
+          </div>
+
+          <button class="primary-button" type="submit" id="run-action"><span id="action-label">Encode message</span></button>
+          <p id="form-error" class="notice" role="alert" hidden></p>
+        </fieldset>
+      </form>
+
+      <section class="result" id="encode-result" aria-labelledby="encoded-title" hidden>
+        <h2 id="encoded-title" tabindex="-1">Message encoded</h2>
+        <p>Download the PNG and keep the key separate.</p>
+        <div class="result-actions">
+          <a id="download-png" class="secondary-button strong" download>Download PNG</a>
+          <button id="copy-key" class="secondary-button" type="button">Copy key</button>
+          <button id="try-decode" class="link-button" type="button">Open in Decode</button>
         </div>
-      </figure>
-    </section>
+      </section>
 
-    <section class="workspace" id="workspace" aria-label="Steganography workspace" tabindex="-1">
-      <div class="mode-bar">
-        <div class="mode-switch" role="tablist" aria-label="Mode">
-          <button type="button" id="tab-encode" role="tab" aria-selected="true" aria-controls="work-panel"><span class="icon icon-lock" aria-hidden="true"></span> Encode</button>
-          <button type="button" id="tab-decode" role="tab" aria-selected="false" aria-controls="work-panel" tabindex="-1"><span class="icon icon-unlock" aria-hidden="true"></span> Decode</button>
-        </div>
-        <p class="mode-caption"><span class="icon icon-shield" aria-hidden="true"></span> AES-256-GCM encryption</p>
-      </div>
-
-      <div class="work-grid" id="work-panel" role="tabpanel" aria-labelledby="tab-encode">
-        <section class="card form-card" aria-labelledby="form-title">
-          <div class="card-heading">
-            <h2 id="form-title">Encode a message</h2>
-            <p id="form-description">Choose an image and enter the message you want to hide.</p>
-          </div>
-
-          <form id="work-form" novalidate autocomplete="off">
-            <fieldset id="form-controls">
-              <legend class="visually-hidden">Image and recovery key</legend>
-              <div class="field">
-                <div class="field-heading">
-                  <span class="field-label" id="image-label">Cover image</span>
-                  <button type="button" id="use-sample" class="text-button" hidden>Use sample image</button>
-                </div>
-                <input type="file" id="image-input" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" hidden>
-                <button type="button" class="drop-zone" id="drop-zone" aria-labelledby="image-label drop-primary" aria-describedby="drop-secondary">
-                  <span class="upload-mark"><span class="icon icon-upload" aria-hidden="true"></span></span>
-                  <span class="upload-copy">
-                    <span id="drop-primary"><span id="drop-instruction">Drop an image or </span><strong id="browse-files">browse files</strong></span>
-                    <span id="drop-secondary">PNG, JPG, or WebP · Up to 16 MB</span>
-                  </span>
-                </button>
-              </div>
-
-              <div class="field" id="message-field">
-                <div class="field-heading">
-                  <label class="field-label" for="message">Secret message</label>
-                  <span class="byte-count" id="byte-count">0 bytes</span>
-                </div>
-                <textarea id="message" rows="3" placeholder="Type the message you want to hide…" spellcheck="false" aria-describedby="byte-count"></textarea>
-              </div>
-
-              <div class="field">
-                <div class="field-heading">
-                  <label class="field-label" for="recovery-key">Recovery key</label>
-                  <button type="button" id="generate-key" class="text-button"><span class="icon icon-spark" aria-hidden="true">✦</span> Generate key</button>
-                  <button type="button" id="paste-key" class="text-button" aria-controls="recovery-key" hidden><span class="icon icon-paste" aria-hidden="true"></span> Paste key</button>
-                </div>
-                <div class="key-field">
-                  <span class="icon icon-key" aria-hidden="true"></span>
-                  <input id="recovery-key" type="password" maxlength="512" placeholder="Enter a key or generate one" aria-describedby="key-help" spellcheck="false" autocapitalize="none">
-                  <button class="icon-button" type="button" id="toggle-key" aria-label="Show key" aria-controls="recovery-key"><span class="icon icon-eye" aria-hidden="true"></span></button>
-                </div>
-                <p class="field-help" id="key-help">Use 16+ characters or generate a key. Save it separately from the PNG.</p>
-              </div>
-              <button class="primary-button" type="submit" id="run-action">
-                <span class="icon icon-lock" id="action-icon" aria-hidden="true"></span>
-                <span id="action-label">Encode message</span>
-                <span class="action-arrow" aria-hidden="true">→</span>
-              </button>
-              <p id="form-error" class="notice error" role="alert" hidden></p>
-            </fieldset>
-          </form>
-        </section>
-
-        <section class="card preview-card" aria-labelledby="preview-title">
-          <div class="card-heading preview-heading">
-            <div>
-              <h2 id="preview-title">Image preview</h2>
-              <p id="preview-description">This is the image you’ll use to carry your message.</p>
-            </div>
-            <span class="preview-mark" aria-hidden="true"><span class="icon icon-image"></span></span>
-          </div>
-          <figure class="image-stage">
-            <div class="image-window" id="image-window">
-              <img id="preview-image" src="./assets/atlantic-light.jpg" alt="A lighthouse on a rocky Atlantic coast at dusk">
-              <span id="preview-badge" class="preview-badge"><i aria-hidden="true"></i><span id="badge-label">Sample image</span></span>
-              <ol id="decode-stages" class="decode-stages" aria-label="Decoding progress" hidden>
-                <li data-stage="read">Read payload</li>
-                <li data-stage="derive">Derive key</li>
-                <li data-stage="decrypt">Verify &amp; decrypt</li>
-              </ol>
-              <div id="empty-preview" class="empty-preview" hidden><span class="preview-mark" aria-hidden="true"><span class="icon icon-image"></span></span><span>No image selected</span></div>
-            </div>
-            <figcaption id="preview-file" class="preview-file">
-              <div class="file-name">
-                <span class="file-mark" aria-hidden="true"><span class="icon icon-image"></span></span>
-                <div><span id="file-name">atlantic-light.jpg</span><span id="file-info">1536 × 1024 px · JPEG</span></div>
-              </div>
-              <div class="capacity" id="capacity">
-                <span id="capacity-value">—</span>
-                <span>Message capacity</span>
-              </div>
-            </figcaption>
-          </figure>
-
-          <div class="preview-note" id="preview-note">
-            <span class="icon icon-info" aria-hidden="true">i</span>
-            <p id="preview-note-text">Keep the exported PNG intact. Resizing or compressing it can destroy the hidden message.</p>
-          </div>
-
-          <section class="result" id="encode-result" aria-labelledby="encoded-title" hidden>
-            <h3 id="encoded-title" tabindex="-1">Message encoded</h3>
-            <p>Download your PNG and copy the recovery key before sharing.</p>
-            <div class="result-actions">
-              <a id="download-png" class="primary-button" download><span class="icon icon-download" aria-hidden="true"></span> Download PNG</a>
-              <button id="copy-key" class="secondary-button" type="button">Copy key</button>
-              <button id="try-decode" class="text-button" type="button">Open in Decode <span aria-hidden="true">↗</span></button>
-            </div>
-          </section>
-
-          <section class="result" id="decode-result" aria-labelledby="decoded-title" hidden>
-            <h3 id="decoded-title" tabindex="-1">Message recovered</h3>
-            <label class="visually-hidden" for="decoded-message">Recovered message</label>
-            <div class="reveal-field"><textarea id="decoded-message" readonly rows="4"></textarea></div>
-            <button id="copy-message" class="secondary-button" type="button">Copy message</button>
-          </section>
-          <p class="visually-hidden" id="live-status" role="status" aria-live="polite"></p>
-        </section>
-      </div>
-    </section>
-
-    <footer class="page-footer">
-      <span><span class="icon icon-shield" aria-hidden="true"></span> Images, messages, and keys stay in your browser.</span>
-      <span class="footer-method">LSB encoding <i></i> SHA-256 key derivation</span>
-    </footer>
-  </main>
-
-  <dialog id="guide" aria-labelledby="guide-title">
-    <div class="dialog-heading">
-      <h2 id="guide-title">How PixelCipher works</h2>
-      <button type="button" id="close-guide" class="icon-button" aria-label="Close guide"><span class="icon icon-close" aria-hidden="true"></span></button>
+      <section class="result" id="decode-result" aria-labelledby="decoded-title" hidden>
+        <h2 id="decoded-title" tabindex="-1">Message recovered</h2>
+        <label class="visually-hidden" for="decoded-message">Recovered message</label>
+        <div class="reveal-field"><textarea id="decoded-message" readonly rows="3"></textarea></div>
+        <button id="copy-message" class="secondary-button" type="button">Copy message</button>
+      </section>
+      <p class="visually-hidden" id="live-status" role="status" aria-live="polite"></p>
     </div>
-    <dl>
-      <dt>Choose a cover image</dt>
-      <dd>Use the sample or choose a PNG, JPEG, or WebP up to 16 MB, 4,096 pixels per side, and 12 megapixels. PixelCipher uses the first frame of an animated image.</dd>
-      <dt>Encode and save the key</dt>
-      <dd>PixelCipher pixelates a copy of the cover, derives an encryption key with PBKDF2 and SHA-256, and uses AES-256-GCM to encrypt your text. It writes the encrypted bytes into the least significant bits of opaque pixels, so the exported PNG looks pixelated and carries the message.</dd>
-      <dt>Recover the message</dt>
-      <dd>Open the exported PNG in Decode and enter the original recovery key. Send the PNG as a file to preserve its pixels and share the key separately.</dd>
-    </dl>
-  </dialog>
+
+    <section class="stage" id="stage" aria-label="Image preview">
+      <div class="image-window" id="image-window">
+        <img id="preview-image" src="/assets/atlantic-light.jpg" alt="A lighthouse on a rocky Atlantic coast at dusk">
+        <ol id="decode-stages" class="decode-stages" aria-label="Decoding progress" hidden>
+          <li data-stage="read">Read payload</li>
+          <li data-stage="derive">Derive key</li>
+          <li data-stage="decrypt">Verify and decrypt</li>
+        </ol>
+        <p id="empty-preview" class="empty-preview" hidden>Drop an image here or choose one</p>
+      </div>
+    </section>
+  </main>
 </body>
 </html>

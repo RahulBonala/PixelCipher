@@ -10,8 +10,9 @@ import { chromium, firefox, webkit } from 'playwright';
 
 const config = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8'));
 const expectedPaths = new Set([
-  '/', '/app.js', '/steganography.js', '/images.js', '/pixelate.js', '/effects.js', '/styles.css', '/assets/mark.png',
-  '/assets/atlantic-light.jpg', '/assets/inter.woff2', '/assets/jetbrains-mono.woff2',
+  '/', '/how-it-works', '/app.js', '/steganography.js', '/images.js', '/pixelate.js', '/effects.js', '/requests.js',
+  '/styles.css', '/assets/mark.png', '/assets/atlantic-light.jpg', '/assets/atkinson-next.woff2',
+  '/assets/atkinson-next-ext.woff2', '/assets/atkinson-mono.woff2',
 ]);
 const checks = { chromium, firefox, webkit };
 const screenshots = process.env.PIXELCIPHER_SCREENSHOTS;
@@ -38,14 +39,17 @@ async function openPage(context) {
   const page = await context.newPage();
   await page.goto(origin);
   await page.waitForFunction(() => document.querySelector('#capacity-value').textContent.endsWith('kB') &&
-    !document.documentElement.classList.contains('reveal'));
+    !document.body.getAnimations().length);
   await page.evaluate(() => document.fonts.ready);
   return page;
 }
 
-// Records effect layers, decode stages, and the end of the dot matrix reveal.
+// Records effect layers, decode stages, and when the pixelated opening resolves.
 const watchEffects = () => {
-  window.__fx = { layers: [], stages: [], revealEnded: null };
+  window.__fx = { layers: [], stages: [], openingEnded: null };
+  document.addEventListener('animationend', (event) => {
+    if (event.target === document.body && event.animationName === 'page-open') window.__fx.openingEnded = performance.now();
+  });
   document.addEventListener('DOMContentLoaded', () => {
     new MutationObserver((records) => {
       for (const record of records) {
@@ -55,10 +59,6 @@ const watchEffects = () => {
         const stage = record.target.dataset?.stage;
         if (record.attributeName === 'data-state' && record.target.dataset.state === 'active' && window.__fx.stages.at(-1) !== stage) {
           window.__fx.stages.push(stage);
-        }
-        if (record.attributeName === 'class' && record.target === document.documentElement &&
-          !document.documentElement.classList.contains('reveal') && window.__fx.revealEnded === null) {
-          window.__fx.revealEnded = performance.now();
         }
       }
     }).observe(document.documentElement, { attributes: true, childList: true, subtree: true, attributeFilter: ['data-state', 'class'] });
@@ -153,22 +153,45 @@ async function accessibility(page, name) {
 async function assertLayout(page, width) {
   await page.setViewportSize({ width, height: 920 });
   const layout = await page.evaluate(() => {
-    const hero = document.querySelector('#page-heading');
-    const headline = document.createRange();
-    headline.selectNodeContents(hero);
-    const mark = document.querySelector('.brand-mark').getBoundingClientRect();
+    const mark = document.querySelector('.mark').getBoundingClientRect();
     const wordmark = document.querySelector('.wordmark').getBoundingClientRect();
+    const links = [...document.querySelectorAll('.nav-links a, [role="tab"]')].map((el) => el.getBoundingClientRect());
     return {
       documentWidth: document.documentElement.scrollWidth,
-      headlineRight: headline.getBoundingClientRect().right,
-      heroRight: document.querySelector('.hero').getBoundingClientRect().right,
       sameBrandRow: mark.bottom <= wordmark.bottom + 1 && mark.top >= wordmark.top - 1,
+      navVisible: links.every((box) => box.width > 0 && box.right <= innerWidth + 0.5),
     };
   });
   assert.ok(layout.documentWidth <= width, `No horizontal overflow at ${width}px`);
-  assert.ok(layout.headlineRight <= layout.heroRight + 1, `The one-line headline fits at ${width}px`);
   assert.ok(layout.sameBrandRow, `The mark and name share the header row at ${width}px`);
+  assert.ok(layout.navVisible, `Tabs and navigation links fit at ${width}px`);
 }
+
+// The controls, action, and result must fit in the first viewport, keyboard closed.
+async function assertFits(page, viewport, selector) {
+  await page.setViewportSize(viewport);
+  const box = await page.evaluate((target) => ({
+    bottom: Math.ceil(document.querySelector(target).getBoundingClientRect().bottom + scrollY),
+    action: Math.ceil(document.querySelector('#run-action').getBoundingClientRect().bottom + scrollY),
+    width: document.documentElement.scrollWidth,
+  }), selector);
+  assert.ok(box.action <= viewport.height, `Action visible without scrolling at ${viewport.width}×${viewport.height}`);
+  assert.ok(box.bottom <= viewport.height, `${selector} ends at ${box.bottom}px within ${viewport.width}×${viewport.height}`);
+  assert.ok(box.width <= viewport.width, `No horizontal overflow at ${viewport.width}px`);
+}
+
+// Replaces navigator.clipboard.readText with requests the test resolves by hand.
+const controllableClipboard = () => {
+  window.__clip = [];
+  Object.defineProperty(navigator.clipboard, 'readText', {
+    configurable: true,
+    value: () => new Promise((resolve, reject) => window.__clip.push({ resolve, reject })),
+  });
+};
+const settleClip = (page, index, outcome, value) => page.evaluate(([i, how, v]) => {
+  if (how === 'resolve') window.__clip[i].resolve(v);
+  else window.__clip[i].reject(new DOMException('Denied', 'NotAllowedError'));
+}, [index, outcome, value]);
 
 function trackRequests(context, errors) {
   const requests = [];
@@ -197,6 +220,14 @@ try {
   await test('Static deployment config, headers, and public-file boundary', async () => {
     assert.equal(config.framework, null);
     assert.equal(config.outputDirectory, 'public');
+    assert.equal(config.cleanUrls, true);
+    const page = await fetch(new URL('/how-it-works', origin));
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /How PixelCipher works/);
+    for (const { key, value } of config.headers[0].headers) assert.equal(page.headers.get(key), value);
+    const legacy = await fetch(new URL('/how-it-works.html', origin), { redirect: 'manual' });
+    assert.equal(legacy.status, 308);
+    assert.equal(legacy.headers.get('location'), '/how-it-works');
     const response = await fetch(origin, { method: 'HEAD' });
     assert.equal(response.status, 200);
     for (const { key, value } of config.headers[0].headers) assert.equal(response.headers.get(key), value);
@@ -227,11 +258,16 @@ try {
           await page.setViewportSize({ width: 1440, height: 950 });
         }
 
-        const guideButton = page.getByRole('button', { name: 'How it works' });
-        await guideButton.click();
-        assert.ok(await page.getByRole('dialog').isVisible());
-        await page.keyboard.press('Escape');
-        assert.ok(await guideButton.evaluate((node) => node === document.activeElement));
+        // Keyboard order follows the visual order of the workspace.
+        await page.locator('body').focus();
+        const order = [];
+        for (let i = 0; i < 11; i++) {
+          await page.keyboard.press('Tab');
+          order.push(await page.evaluate(() => document.activeElement.id || document.activeElement.className || document.activeElement.textContent.trim()));
+        }
+        const expected = ['skip-link', 'wordmark', 'tab-encode', 'Workspace', 'How it works', 'drop-zone', 'message', 'generate-key', 'recovery-key', 'toggle-key', 'run-action'];
+        if (name !== 'webkit') assert.deepEqual(order, expected, 'Tab order');
+        else assert.deepEqual(order.filter((id) => !['wordmark', 'Workspace', 'How it works', 'skip-link'].includes(id)), expected.slice(5).toSpliced(0, 0, 'tab-encode'), 'Tab order (WebKit skips links by default)');
 
         await page.getByRole('tab', { name: 'Encode' }).focus();
         await page.keyboard.press('ArrowRight');
@@ -379,7 +415,7 @@ try {
       try {
         const page = await openPage(context);
         page.on('pageerror', (error) => failures.push(error.message));
-        metrics.revealMs = Math.round(await page.evaluate(() => window.__fx.revealEnded));
+        metrics.openingMs = Math.round(await page.evaluate(() => window.__fx.openingEnded));
         const before = requests.length;
         const httpOnly = /^https?:\/\//;
         await context.route(httpOnly, (route) => route.abort('internetdisconnected'));
@@ -393,7 +429,10 @@ try {
         await status(page, '#encode-result', 'Message encoded');
         metrics.encodeMs = Date.now() - started;
         assert.equal(await page.locator('.fx-layer').count(), 0, 'Encode overlay removed after settling');
-        assert.equal(await page.locator('#badge-label').textContent(), 'Encoded PNG');
+        assert.match(await page.locator('#file-name').textContent(), /-pixelcipher\.png$/);
+        await assertFits(page, { width: 1440, height: 900 }, '#encode-result');
+        await assertFits(page, { width: 390, height: 844 }, '#encode-result');
+        await page.setViewportSize({ width: 1280, height: 720 });
         const png = await savePng(page, `${name}-hello`);
         const look = await pixelation(page, png, 16);
         assert.deepEqual([look.width, look.height], [1536, 1024], 'Export keeps the cover dimensions');
@@ -425,7 +464,7 @@ try {
           await status(page2, '#file-name', 'hello-pixelcipher.png');
 
           // Clipboard reading is not granted here: the button falls back to manual entry.
-          await page2.getByRole('button', { name: 'Paste key' }).click();
+          await page2.getByRole('button', { name: 'User Paste' }).click();
           await status(page2, '#key-help', 'Clipboard access is unavailable');
           assert.equal(await page2.evaluate(() => document.activeElement.id), 'recovery-key');
 
@@ -441,7 +480,7 @@ try {
           if (name === 'chromium') {
             await fresh.grantPermissions(['clipboard-read', 'clipboard-write']);
             await page2.evaluate((value) => navigator.clipboard.writeText(value), key);
-            await page2.getByRole('button', { name: 'Paste key' }).click();
+            await page2.getByRole('button', { name: 'User Paste' }).click();
             await page2.waitForFunction((value) => document.querySelector('#recovery-key').value === value, key);
             assert.equal(await page2.locator('#recovery-key').getAttribute('type'), 'password', 'Pasted key stays masked');
           } else {
@@ -452,6 +491,9 @@ try {
           await status(page2, '#decode-result', 'Message recovered');
           metrics.decodeMs = Date.now() - started;
           assert.equal(await page2.getByLabel('Recovered message').inputValue(), 'hello');
+          await assertFits(page2, { width: 1440, height: 900 }, '#decode-result');
+          await assertFits(page2, { width: 390, height: 844 }, '#decode-result');
+          await page2.setViewportSize({ width: 1280, height: 720 });
           const fx = await page2.evaluate(() => window.__fx);
           metrics.stages = fx.stages.join('>');
           assert.deepEqual(fx.stages, ['read', 'derive', 'decrypt'], `Stages follow the real decode: ${fx.stages}`);
@@ -486,13 +528,126 @@ try {
       }
     });
 
+    await test(`${name}: User Paste applies only the latest clipboard request`, async () => {
+      const browser = await engine.launch();
+      const context = await browser.newContext();
+      try {
+        const page = await openPage(context);
+        await page.evaluate(controllableClipboard);
+        await page.getByRole('tab', { name: 'Decode' }).click();
+        const paste = page.getByRole('button', { name: 'User Paste' });
+        const key = page.getByLabel('Recovery key', { exact: true });
+        const help = page.locator('#key-help');
+        const live = page.locator('#live-status');
+
+        // Immediate success.
+        await paste.click();
+        await settleClip(page, 0, 'resolve', 'pasted key one\r\n');
+        await page.waitForFunction(() => document.querySelector('#recovery-key').value === 'pasted key one');
+        assert.equal(await live.textContent(), 'Recovery key pasted.');
+
+        // Denial and an empty clipboard fall back to manual entry.
+        await paste.click();
+        await settleClip(page, 1, 'reject');
+        await status(page, '#key-help', 'Clipboard access is unavailable');
+        assert.equal(await page.evaluate(() => document.activeElement.id), 'recovery-key');
+        await paste.click();
+        await settleClip(page, 2, 'resolve', '');
+        await status(page, '#key-help', 'The clipboard is empty');
+        assert.equal(await key.inputValue(), 'pasted key one', 'Failures leave the field alone');
+
+        // The reported bug: a slow request resolves after the user has typed the key.
+        await key.fill('');
+        await paste.click();
+        await status(page, '#key-help', 'Clipboard access is unavailable');
+        await key.pressSequentially('typed by hand 123');
+        await settleClip(page, 3, 'resolve', 'stale clipboard value');
+        await page.waitForTimeout(100);
+        assert.equal(await key.inputValue(), 'typed by hand 123', 'Typed key survives a late clipboard result');
+        assert.equal(await page.evaluate(() => document.activeElement.id), 'recovery-key');
+        assert.notEqual(await live.textContent(), 'Recovery key pasted.');
+        assert.doesNotMatch(await help.textContent(), /Clipboard|clipboard/);
+        // A late failure is discarded too.
+        await paste.click();
+        await key.press('End');
+        await key.pressSequentially('!');
+        await settleClip(page, 4, 'reject');
+        await page.waitForTimeout(100);
+        assert.equal(await key.inputValue(), 'typed by hand 123!');
+        assert.doesNotMatch(await help.textContent(), /Clipboard|clipboard/);
+
+        // Two requests completing out of order: only the newer one applies.
+        await paste.click();
+        await paste.click();
+        await settleClip(page, 6, 'resolve', 'newer request');
+        await settleClip(page, 5, 'resolve', 'older request');
+        await page.waitForTimeout(100);
+        assert.equal(await key.inputValue(), 'newer request');
+        await paste.click();
+        await paste.click();
+        await settleClip(page, 7, 'resolve', 'older first');
+        await page.waitForTimeout(100);
+        assert.equal(await key.inputValue(), 'newer request', 'An older request finishing first is ignored');
+        await settleClip(page, 8, 'resolve', 'newest wins');
+        await page.waitForFunction(() => document.querySelector('#recovery-key').value === 'newest wins');
+
+        // Leaving Decode invalidates a pending request.
+        await paste.click();
+        await page.getByRole('tab', { name: 'Encode' }).click();
+        await settleClip(page, 9, 'resolve', 'arrived after leaving');
+        await page.getByRole('tab', { name: 'Decode' }).click();
+        assert.equal(await key.inputValue(), 'newest wins');
+
+        // Starting Decode invalidates a pending request.
+        await upload(page, filePayload('legacy-v1-short-key.png', await fixture('legacy-v1-short-key.png')));
+        await status(page, '#file-name', 'legacy-v1-short-key.png');
+        await key.fill('short-k3y');
+        await paste.click();
+        await page.getByRole('button', { name: 'Decode message' }).click();
+        await settleClip(page, 10, 'resolve', 'arrived after starting');
+        await status(page, '#decode-result', 'Message recovered');
+        assert.equal(await key.inputValue(), 'short-k3y');
+        assert.equal(await page.getByLabel('Recovered message').inputValue(), 'short legacy key');
+      } finally {
+        await browser.close();
+      }
+    });
+
+    await test(`${name}: How it works page by link, direct URL, and reload`, async () => {
+      const browser = await engine.launch();
+      const context = await browser.newContext();
+      const failures = [];
+      trackRequests(context, failures);
+      try {
+        const page = await openPage(context);
+        await page.getByRole('link', { name: 'How it works' }).click();
+        await page.waitForURL(`${origin}/how-it-works`);
+        assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), 'How PixelCipher works');
+        assert.equal(await page.getByRole('link', { name: 'How it works' }).getAttribute('aria-current'), 'page');
+        await page.reload();
+        assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), 'How PixelCipher works');
+        const direct = await context.newPage();
+        const response = await direct.goto(`${origin}/how-it-works`);
+        assert.equal(response.status(), 200);
+        assert.ok(await direct.getByText('180').first().isVisible(), 'LSB example is shown');
+        if (name === 'chromium') await accessibility(direct, 'How it works accessibility');
+        await direct.getByRole('link', { name: 'Workspace', exact: true }).click();
+        await direct.waitForURL(`${origin}/`);
+        await direct.waitForFunction(() => document.querySelector('#capacity-value').textContent.endsWith('kB'));
+        assert.deepEqual(failures, []);
+      } finally {
+        await browser.close();
+      }
+    });
+
     await test(`${name}: reduced motion skips every animation`, async () => {
       const browser = await engine.launch();
       const context = await browser.newContext({ reducedMotion: 'reduce' });
       await context.addInitScript(watchEffects);
       try {
         const page = await openPage(context);
-        assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.hero')).maskImage ?? 'none'), 'none');
+        assert.deepEqual(await page.evaluate(() => [document.body.getAnimations().length, getComputedStyle(document.body).filter]), [0, 'none'],
+          'No pixelated opening with reduced motion');
         await page.getByLabel('Secret message').fill('hello');
         await page.getByLabel('Recovery key', { exact: true }).fill(customKey);
         await page.getByRole('button', { name: 'Encode message' }).click();

@@ -11,7 +11,7 @@ Use Node.js 22 or newer. Run `npm start` and visit [localhost:4173](http://local
 1. Choose **Encode**. Use the sample or add a PNG, JPEG, or WebP.
 2. Enter a message. Generate a recovery key or enter your own phrase with at least 16 characters. Save the exact key separately.
 3. Select **Encode message**. PixelCipher pixelates the cover, embeds the encrypted message, and enables **Download PNG**. Preserve the file’s pixels when transferring it.
-4. In **Decode**, open the downloaded PNG, enter the same recovery key (type it, paste it, or select **Paste key**), and select **Decode message**.
+4. In **Decode**, open the downloaded PNG, enter the same recovery key (type it, paste it, or select **User Paste**), and select **Decode message**.
 
 The encode form accepts cover files up to 16 MB. The decode form accepts PNGs up to 52 MB so it can also read larger lossless exports. Both modes limit images to 4,096 pixels per side and 12 megapixels. Animated covers use their first frame. Opaque pixels determine capacity. Export re-renders the image as PNG, so source metadata and animation are stripped.
 
@@ -19,15 +19,17 @@ The exported PNG keeps the cover’s dimensions and alpha channel but replaces e
 
 ## Motion
 
-- On load, the hero and workspace start as a grid of glowing dots and sharpen into the interface.
+- On first load, the whole page appears pixelated and resolves once into the sharp interface in about 0.8 seconds. The effect is an SVG filter applied to the live page, so the controls stay accessible and responsive while it plays.
 - Encode rebuilds the cover as a mosaic of abstract tiles in its own colours while the work runs, then settles on the encoded PNG.
 - Decode shows three stages, each tied to the real step: read payload, derive key, and verify and decrypt. On success, a display-only copy of the PNG briefly refines from blocks to a smoothed image and returns to the pixelated original. Tiles then dissolve to reveal the recovered text. A wrong key or damaged payload skips these animations and reveals nothing.
+
+**User Paste** reads the clipboard only when selected. Each click is a separate request. Typing in the key field, selecting it again, leaving Decode, or starting to decode makes an older request stale, and a stale result never changes the field, focus, or feedback.
 
 The animations use cover colours and random positions only, never the message or key. They run on canvas overlays, stop when you switch modes or choose another image, and are skipped when the system asks for reduced motion.
 
 ## Deploy on Vercel
 
-Extract the project and commit its files. If the project is in a subfolder of your repository, set Vercel’s **Root Directory** to that subfolder. The included `vercel.json` selects the Other framework preset, serves `public/` directly, and applies the response headers. No environment variables, server functions, install step, or build output generation are required. [Vercel build configuration](https://vercel.com/docs/builds/configure-a-build)
+Extract the project and commit its files. If the project is in a subfolder of your repository, set Vercel’s **Root Directory** to that subfolder. The included `vercel.json` selects the Other framework preset, serves `public/` directly, enables clean URLs so `/how-it-works` works on reload, and applies the response headers. The local server mirrors the clean URLs. No environment variables, server functions, install step, or build output generation are required. [Vercel build configuration](https://vercel.com/docs/builds/configure-a-build)
 
 ## Folder structure
 
@@ -36,10 +38,12 @@ PixelCipher/
 ├── public/
 │   ├── assets/                  Sample image, favicon, and licensed fonts
 │   ├── app.js                   UI, input state, file handling, and clipboard
-│   ├── effects.js               Dot matrix, encode, decode, and text-reveal animations
+│   ├── effects.js               Encode, decode, and text-reveal animations
+│   ├── how-it-works.html        How it works page, served at /how-it-works
 │   ├── images.js                Format checks, canvas, and PNG export
-│   ├── index.html               Encode, Decode, preview, and help panels
+│   ├── index.html               Workspace: navbar, Encode and Decode, preview
 │   ├── pixelate.js              Alpha-preserving tile pixelation of the cover
+│   ├── requests.js              Latest-request gate for User Paste
 │   ├── steganography.js         UTF-8, key derivation, encryption, and bit packing
 │   └── styles.css               Responsive layout and visual styles
 ├── scripts/
@@ -47,6 +51,7 @@ PixelCipher/
 ├── test/
 │   ├── fixtures/                Version 1 PNGs exported before pixelation
 │   ├── format.test.js           Documented format, decode stages, and pixelation tests
+│   ├── requests.test.js         Latest-request gate tests
 │   └── steganography.test.js    Core logic and input validation tests
 ├── package.json                 Local and test commands
 ├── package-lock.json            Pinned test tools
@@ -86,7 +91,7 @@ npm run test:browser
 npm audit
 ```
 
-The browser suite covers the full Encode and Decode flow with `hello`, the pixelated export, the clipboard fallback, the older PNGs in `test/fixtures/`, cancelled animations, and reduced motion. Run it with `PIXELCIPHER_SCREENSHOTS` set to an existing directory to save the desktop and mobile previews. The tests use temporary files and a local server. See [the security review](./SECURITY-REVIEW.md) for findings and boundaries.
+The browser suite covers the full Encode and Decode flow with `hello`, the pixelated export, the clipboard fallback and stale-request races, the 1440 × 900 and 390 × 844 layouts, the How it works URL, the older PNGs in `test/fixtures/`, cancelled animations, and reduced motion. Run it with `PIXELCIPHER_SCREENSHOTS` set to an existing directory to save the desktop and mobile previews. The tests use temporary files and a local server. See [the security review](./SECURITY-REVIEW.md) for findings and boundaries.
 
 ## Independent release review
 
@@ -98,4 +103,4 @@ The built-in ImageGen tool created the bundled [Atlantic lighthouse photograph](
 
 > Photorealistic natural editorial photograph for the sample image in a polished dark-green image processing utility. Landscape 3:2. A small off-white lighthouse with a subtly glowing amber lantern sits right of center on a rugged dark slate headland, surrounded by deep teal-blue North Atlantic water. Seen from a slightly elevated viewpoint across the water, the rocky headland enters from the right and recedes toward the lighthouse around 65% of the frame, with layered fog and a soft gray-green dusk sky. Waves and pale sea foam texture across the foreground, strong atmospheric depth, very restrained lighting, cinematic composition, visible coastal textures and fog, muted cool colors balanced by the tiny warm beacon. Entire frame is the actual photograph. No text, graphics, overlays, watermark or border.
 
-The Inter and JetBrains Mono font licenses are in `public/assets/`.
+The Atkinson Hyperlegible Next and Atkinson Hyperlegible Mono font licenses (SIL Open Font License) are in `public/assets/`.

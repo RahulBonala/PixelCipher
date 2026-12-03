@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="How PixelCipher hides an encrypted message in an image's least significant bits, and why resizing or compression destroys it.">
+  <meta name="theme-color" content="#1c2124">
+  <title>How it works · PixelCipher</title>
+  <link rel="icon" href="/assets/mark.png" type="image/png">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="nav">
+    <div class="nav-inner">
+      <a class="wordmark" href="/" aria-label="PixelCipher home">
+        <span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        PixelCipher
+      </a>
+      <nav class="nav-links" aria-label="Site">
+        <a href="/">Workspace</a>
+        <a href="/how-it-works" aria-current="page">How it works</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="doc" id="content">
+    <h1>How PixelCipher works</h1>
+    <p class="lede">PixelCipher hides an encrypted message in the colours of an image. Anyone can see the picture. Only someone with the recovery key can read the message.</p>
+
+    <h2>Hiding data in plain sight</h2>
+    <p>Image steganography stores information inside an ordinary picture. Every pixel is made of red, green, and blue values from 0 to 255, plus an alpha value for transparency. Each value is stored as eight bits.</p>
+    <p>The last of those bits is the least significant bit. Changing it moves the value by exactly one, which no one can see. PixelCipher uses that bit in each colour channel to carry the message.</p>
+    <div class="bit-demo">
+      <figure>
+        <div class="swatch swatch-before" role="img" aria-label="Colour with red 180, green 120, blue 90"></div>
+        <figcaption><span class="bits">1011010<b>0</b></span><br>Red 180, before</figcaption>
+      </figure>
+      <figure>
+        <div class="swatch swatch-after" role="img" aria-label="Colour with red 181, green 120, blue 90"></div>
+        <figcaption><span class="bits">1011010<b>1</b></span><br>Red 181, after one hidden bit</figcaption>
+      </figure>
+    </div>
+
+    <h2>What happens when you encode</h2>
+    <ol>
+      <li><strong>Check the image.</strong> The file type and dimensions are read from the file header before any pixels are decoded. Images can be up to 4,096 pixels per side and 12 megapixels. Animated images use their first frame.</li>
+      <li><strong>Pixelate a copy.</strong> The cover is divided into square tiles, each about 1/96 of the longer side and at least 2 pixels wide, and every tile takes its average colour. Transparency is kept exactly. This is a visual change only. It is not part of the encryption, and the sharp original cannot be rebuilt from the export.</li>
+      <li><strong>Encrypt the message.</strong> Your text is encoded as UTF-8. A 256-bit key is derived from your recovery key with PBKDF2-HMAC-SHA-256, a random 16-byte salt, and 600,000 iterations. The text is then encrypted with AES-256-GCM.</li>
+      <li><strong>Embed the bits.</strong> A 37-byte header and the encrypted message are written one bit at a time into the least significant bits of the red, green, and blue values of fully opaque pixels, left to right and top to bottom. Pixelation happens first, so it never overwrites a hidden bit.</li>
+      <li><strong>Export a PNG.</strong> PNG is lossless, so every bit survives for as long as the file itself is unchanged.</li>
+    </ol>
+
+    <h2>Recovering a message</h2>
+    <p>Decode reads the header from the least significant bits and checks its marker, version, and length. It derives the key from the recovery key you enter and the salt stored in the image, then decrypts. The three stages shown while decoding (read payload, derive key, verify and decrypt) follow those steps as they happen.</p>
+    <p>AES-GCM authenticates what it decrypts. A wrong key, or a single changed bit in the payload, is rejected rather than turned into garbled text.</p>
+
+    <h2>Why resizing and compression break it</h2>
+    <p>The message lives in the exact values of specific pixels. Resizing recalculates every pixel from its neighbours. Lossy formats such as JPEG round colour values to save space. Many chat apps and social networks do both automatically. Any of these rewrites the least significant bits, and the message cannot be recovered.</p>
+    <p>Send the PNG as an unchanged file, for example as a document attachment rather than a photo.</p>
+
+    <h2>The format</h2>
+    <table>
+      <thead><tr><th scope="col">Offset</th><th scope="col">Bytes</th><th scope="col">Field</th></tr></thead>
+      <tbody>
+        <tr><td>0</td><td>4</td><td>Marker <code>PXCP</code></td></tr>
+        <tr><td>4</td><td>1</td><td>Format version <code>1</code></td></tr>
+        <tr><td>5</td><td>4</td><td>Length of the encrypted message and its 16-byte authentication tag</td></tr>
+        <tr><td>9</td><td>16</td><td>PBKDF2 salt</td></tr>
+        <tr><td>25</td><td>12</td><td>AES-GCM initialization vector</td></tr>
+        <tr><td>37</td><td>Varies</td><td>Encrypted message and authentication tag</td></tr>
+      </tbody>
+    </table>
+    <p>Each opaque pixel carries three bits. An image with <code>n</code> opaque pixels can hold <code>n × 3 ÷ 8 − 53</code> bytes of text, rounded down.</p>
+
+    <h2>Older PNGs</h2>
+    <p>The format is still version 1. PNGs exported before pixelation was added decode normally, and so do PNGs made with keys shorter than 16 characters by early versions. New keys need at least 16 characters.</p>
+
+    <h2>What stays on your device</h2>
+    <p>Images, messages, and keys are processed in your browser and never sent anywhere. After the page loads, encoding and decoding make no network requests. Copy places text on your clipboard, and User Paste reads the clipboard only when you select it.</p>
+    <p>Anyone who looks for this format can find it, so the protection is the key. Use a generated key or a long phrase, and share it separately from the image.</p>
+
+    <a class="back" href="/">Back to the workspace</a>
+  </main>
+</body>
+</html>

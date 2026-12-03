@@ -26,7 +26,14 @@ const server = createServer(async (request, response) => {
 
   try {
     const url = new URL(request.url, 'http://localhost');
-    const pathname = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
+    // Match Vercel's cleanUrls: /page serves page.html, and /page.html redirects to /page.
+    if (url.pathname.endsWith('.html')) {
+      const clean = url.pathname === '/index.html' ? '/' : url.pathname.slice(0, -5);
+      response.writeHead(308, { Location: clean + url.search }).end();
+      return;
+    }
+    let pathname = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
+    if (!extname(pathname)) pathname += '.html';
     const filename = resolve(root, `.${pathname}`);
     const contentType = types.get(extname(filename));
     if (!filename.startsWith(`${root}${sep}`) || !contentType) {

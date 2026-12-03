@@ -3,8 +3,8 @@
 // can be cancelled at any time. Control flow uses timers, so a hidden tab never
 // stalls encoding or decoding; requestAnimationFrame only paints.
 
-const MINT = [141, 241, 183];
-const BACKDROP = '#101613';
+const MINT = [134, 224, 176];
+const BACKDROP = '#1c2124';
 const active = new Set();
 
 export const prefersReducedMotion = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
@@ -146,9 +146,9 @@ export function encodeEffect(host, { source, width, height, tile, before }) {
   const cellH = rect.h * edge / height;
   const colours = sampleColours(source, columns, rows);
   const start = performance.now();
-  const BUILD_START = 320;
-  const BUILD_SPREAD = 560;
-  const CELL_IN = 170;
+  const BUILD_START = 240;
+  const BUILD_SPREAD = 460;
+  const CELL_IN = 150;
   const MIN_PLAY = BUILD_START + BUILD_SPREAD + CELL_IN + 60;
 
   const cells = new Array(columns * rows);
@@ -189,9 +189,9 @@ export function encodeEffect(host, { source, width, height, tile, before }) {
     const t = now - start;
     const context = layer.context;
     context.clearRect(0, 0, layer.width, layer.height);
-    context.globalAlpha = ease(clamp(t / 650));
+    context.globalAlpha = ease(clamp(t / 520));
     context.fillStyle = BACKDROP;
-    context.fillRect(0, 0, layer.width, layer.height);
+    context.fillRect(rect.x, rect.y, rect.w, rect.h);
     context.globalAlpha = 1;
 
     while (committed < cells.length && t >= cells[committed].delay + CELL_IN) {
@@ -214,11 +214,9 @@ export function encodeEffect(host, { source, width, height, tile, before }) {
     }
 
     // The abstract cluster: drifts together, then each dot flies into the grid.
-    const gather = ease(clamp(t / 300));
-    const fly = ease(clamp((t - 260) / 420));
+    const gather = ease(clamp(t / 240));
+    const fly = ease(clamp((t - 200) / 360));
     if (fly < 1) {
-      context.shadowColor = `rgba(${MINT},0.9)`;
-      context.shadowBlur = 8;
       for (const dot of cluster) {
         const spin = dot.angle + t / 900;
         const r = dot.radius * (1 - 0.65 * gather);
@@ -229,7 +227,6 @@ export function encodeEffect(host, { source, width, height, tile, before }) {
         context.fillStyle = `rgba(${MINT},${(0.95 * (1 - fly * fly)).toFixed(3)})`;
         context.fillRect(x - dot.size / 2, y - dot.size / 2, dot.size, dot.size);
       }
-      context.shadowBlur = 0;
     }
 
     // While the cryptography is still running, a few tiles glint.

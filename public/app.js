@@ -7,13 +7,14 @@ import { pixelateInSlices, tileSize } from './pixelate.js';
 import {
   cancelEffects, decodeEffect, encodeEffect, prefersReducedMotion, revealText, wait, yieldTask, yieldToPaint,
 } from './effects.js';
+import { createLatestGate } from './requests.js';
 
 const select = (id) => document.getElementById(id);
 const tabs = [...document.querySelectorAll('[role="tab"]')];
 const number = new Intl.NumberFormat('en');
-const samplePath = './assets/atlantic-light.jpg';
+const samplePath = '/assets/atlantic-light.jpg';
 const fileTypes = 'image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp';
-const panel = select('work-panel');
+const panel = select('workspace');
 const form = select('work-form');
 const controls = select('form-controls');
 const message = select('message');
@@ -24,12 +25,20 @@ const preview = select('preview-image');
 const action = select('run-action');
 const errorNotice = select('form-error');
 const liveStatus = select('live-status');
-const guide = select('guide');
+const stage = select('stage');
 const imageWindow = select('image-window');
-const badge = select('preview-badge');
+const stageList = select('decode-stages');
 const stageItems = [...document.querySelectorAll('#decode-stages li')];
 const STAGES = ['read', 'derive', 'decrypt', 'done'];
 const PASTE_FALLBACK = 'Clipboard access is unavailable. Paste into the key field with Ctrl+V or ⌘V, or type the key.';
+const PASTE_EMPTY = 'The clipboard is empty. Copy the recovery key, then paste or type it here.';
+// Each User Paste click is a request; only the latest may touch the field, focus, or feedback.
+const pasteRequests = createLatestGate();
+let pasteTimer = 0;
+function invalidatePaste() {
+  pasteRequests.invalidate();
+  window.clearTimeout(pasteTimer);
+}
 const copyTimers = new WeakMap();
 const isEncode = () => activeMode === 'encode';
 message.maxLength = Math.floor(MAX_IMAGE_PIXELS * 3 / 8);
@@ -44,6 +53,7 @@ function createState() {
 const states = { encode: createState(), decode: createState() };
 let activeMode = 'encode';
 let dragDepth = 0;
+const dropTargets = [dropZone, stage];
 let sampleFile;
 let sampleUrl;
 const current = () => states[activeMode];
@@ -86,25 +96,15 @@ function render() {
   count.classList.toggle('over-capacity', overCapacity);
 
   select('form-title').textContent = encode ? 'Encode a message' : 'Decode a message';
-  select('form-description').textContent = encode
-    ? 'Choose an image and enter the message you want to hide.'
-    : 'Open an encoded PNG and enter its recovery key.';
-  select('preview-description').textContent = encode
-    ? 'This is the image you’ll use to carry your message.'
-    : 'Check your encoded image before revealing its message.';
-  select('image-label').textContent = encode ? 'Cover image' : 'Encoded image';
-  select('drop-secondary').textContent = encode ? 'PNG, JPG, or WebP · Up to 16 MB' : 'PNG only · Up to 52 MB';
-  select('drop-instruction').textContent = state.loading ? 'Opening image…' : 'Drop an image or ';
-  select('browse-files').hidden = state.loading;
   select('message-field').hidden = !encode;
   select('generate-key').hidden = !encode;
   select('paste-key').hidden = encode;
   select('use-sample').hidden = !encode || Boolean(image?.sample) || state.loading;
 
-  keyInput.placeholder = encode ? 'Enter a key or generate one' : 'Paste or type the original recovery key';
+  keyInput.placeholder = encode ? 'Enter a key or generate one' : 'Paste or type the original key';
   select('key-help').textContent = state.keyNote || (encode
-    ? 'Use 16+ characters or generate a key. Save it separately from the PNG.'
-    : 'Use the exact key entered when the message was encoded.');
+    ? 'Use 16 or more characters. Keep the key separate from the PNG.'
+    : 'Enter the exact key used to encode this PNG.');
   select('key-help').classList.toggle('attention', Boolean(state.keyNote));
 
   controls.disabled = state.working;
@@ -113,32 +113,27 @@ function render() {
   select('action-label').textContent = encode
     ? (state.working ? 'Encoding…' : 'Encode message')
     : (state.working ? 'Decoding…' : 'Decode message');
-  select('action-icon').className = `icon icon-${encode ? 'lock' : 'unlock'}`;
 
   const imageUrl = encode && result ? result.url : image?.url;
-  preview.hidden = !imageUrl;
+  // While an image is opening, keep whatever is already shown instead of flashing the empty state.
+  preview.hidden = !imageUrl && !state.loading;
   if (imageUrl && preview.getAttribute('src') !== imageUrl) preview.src = imageUrl;
-  if (!imageUrl) preview.removeAttribute('src');
-  preview.alt = image?.sample ? 'A lighthouse on a rocky Atlantic coast at dusk' : 'Selected image';
-  preview.classList.toggle('sample-preview', Boolean(image?.sample));
-  select('empty-preview').hidden = Boolean(image);
-  select('preview-badge').hidden = !image;
-  select('badge-label').textContent = encode && result && !state.working
-    ? 'Encoded PNG'
-    : image?.sample ? 'Sample image' : encode ? 'Cover image' : 'Encoded image';
-  select('preview-file').hidden = !image;
-  select('capacity').hidden = !image || !encode || Boolean(result);
-  if (image) {
-    select('file-name').textContent = encode && result ? result.name : image.name;
-    select('file-info').textContent = `${image.width} × ${image.height} px · ${encode && result ? 'PNG' : image.format}`;
-    select('capacity-value').textContent = formatBytes(image.capacity);
-    select('capacity-value').title = `${number.format(image.capacity)} bytes`;
-  }
+  if (!imageUrl && !state.loading) preview.removeAttribute('src');
+  preview.alt = encode && result ? 'Encoded, pixelated image'
+    : image?.sample ? 'A lighthouse on a rocky Atlantic coast at dusk' : 'Selected image';
+  select('empty-preview').hidden = Boolean(image) || state.loading;
+  select('empty-preview').textContent = encode ? 'Drop an image here or choose one' : 'Drop an encoded PNG here or choose one';
 
-  select('preview-note').hidden = Boolean(result);
-  select('preview-note-text').textContent = encode
-    ? 'Keep the exported PNG intact. Resizing or compressing it can destroy the hidden message.'
-    : 'Choose the original exported PNG. An edited or recompressed image may have lost the hidden message.';
+  const shown = encode && result && !state.working ? { ...image, name: result.name, format: 'PNG' } : image;
+  select('file-name').textContent = state.loading ? 'Opening image…'
+    : shown ? shown.name : encode ? 'Choose image' : 'Choose encoded PNG';
+  select('file-info').textContent = state.loading ? 'Reading pixels'
+    : shown ? `${shown.width} × ${shown.height} px, ${shown.format}`
+      : encode ? 'PNG, JPEG, or WebP up to 16 MB' : 'PNG up to 52 MB';
+  select('file-action').textContent = image ? 'Change' : 'Browse';
+  select('capacity-value').textContent = image ? formatBytes(image.capacity) : '—';
+  select('capacity-value').title = image ? `${number.format(image.capacity)} bytes` : '';
+
   select('encode-result').hidden = !encode || !result || state.working;
   select('decode-result').hidden = encode || !result;
   select('decode-stages').hidden = encode || !state.stage;
@@ -162,9 +157,10 @@ function render() {
 
 function switchMode(mode) {
   cancelEffects();
+  invalidatePaste();
   activeMode = mode;
   dragDepth = 0;
-  dropZone.classList.remove('dragging');
+  for (const target of dropTargets) target.classList.remove('dragging');
   keyInput.value = current().key;
   imageInput.value = '';
   imageInput.accept = isEncode() ? fileTypes : 'image/png,.png';
@@ -262,12 +258,6 @@ for (const [index, tab] of tabs.entries()) {
   });
 }
 
-const guideButton = select('open-guide');
-guideButton.addEventListener('click', () => {
-  guideButton.focus();
-  guide.showModal();
-});
-select('close-guide').addEventListener('click', () => guide.close());
 select('use-sample').addEventListener('click', useSample);
 
 dropZone.addEventListener('click', () => imageInput.click());
@@ -281,29 +271,32 @@ function isFileDrag(event) {
   return event.dataTransfer.types.includes('Files');
 }
 
-dropZone.addEventListener('dragenter', (event) => {
-  if (!isFileDrag(event)) return;
-  event.preventDefault();
-  dragDepth++;
-  if (!current().working) dropZone.classList.add('dragging');
-});
-dropZone.addEventListener('dragover', (event) => {
-  if (!isFileDrag(event)) return;
-  event.preventDefault();
-  event.dataTransfer.dropEffect = current().working ? 'none' : 'copy';
-});
-dropZone.addEventListener('dragleave', (event) => {
-  if (!isFileDrag(event)) return;
-  dragDepth = Math.max(dragDepth - 1, 0);
-  if (dragDepth === 0) dropZone.classList.remove('dragging');
-});
-dropZone.addEventListener('drop', (event) => {
-  event.preventDefault();
-  dragDepth = 0;
-  dropZone.classList.remove('dragging');
-  const file = event.dataTransfer.files[0];
-  if (file) void setImage(activeMode, () => file);
-});
+// The file button and the whole image stage accept dropped files.
+for (const target of dropTargets) {
+  target.addEventListener('dragenter', (event) => {
+    if (!isFileDrag(event)) return;
+    event.preventDefault();
+    dragDepth++;
+    if (!current().working) target.classList.add('dragging');
+  });
+  target.addEventListener('dragover', (event) => {
+    if (!isFileDrag(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = current().working ? 'none' : 'copy';
+  });
+  target.addEventListener('dragleave', (event) => {
+    if (!isFileDrag(event)) return;
+    dragDepth = Math.max(dragDepth - 1, 0);
+    if (dragDepth === 0) target.classList.remove('dragging');
+  });
+  target.addEventListener('drop', (event) => {
+    event.preventDefault();
+    dragDepth = 0;
+    target.classList.remove('dragging');
+    const file = event.dataTransfer.files[0];
+    if (file) void setImage(activeMode, () => file);
+  });
+}
 for (const event of ['dragover', 'drop']) {
   document.addEventListener(event, (dragEvent) => {
     if (isFileDrag(dragEvent)) dragEvent.preventDefault();
@@ -312,6 +305,8 @@ for (const event of ['dragover', 'drop']) {
 
 message.addEventListener('input', changeInput);
 keyInput.addEventListener('input', () => {
+  // A manual edit wins over any clipboard read still in flight.
+  invalidatePaste();
   current().key = keyInput.value;
   current().keyNote = '';
   changeInput();
@@ -338,6 +333,8 @@ form.addEventListener('submit', async (event) => {
   state.key = key;
   const text = message.value;
   if (state.loading || state.working) return;
+  // Starting work makes any pending paste stale.
+  invalidatePaste();
   if (!image) return fail(state, encode ? 'Choose a cover image first.' : 'Choose an encoded PNG first.', dropZone, true);
   if (encode && !text.length) return fail(state, 'Enter a message to hide.', message, true);
   if (encode && messageBytes(text) > image.capacity) {
@@ -359,7 +356,7 @@ form.addEventListener('submit', async (event) => {
   try {
     if (encode) {
       // Validated above; animate while pixelating, encrypting, embedding and writing the PNG.
-      const effect = encodeEffect(imageWindow, { source: preview, width: image.width, height: image.height, tile, before: badge });
+      const effect = encodeEffect(imageWindow, { source: preview, width: image.width, height: image.height, tile, before: stageList });
       try {
         const cover = await pixelateInSlices(image.data, image.width, image.height, tile, yieldTask);
         const pixels = await embedMessage(cover, text, key);
@@ -375,7 +372,7 @@ form.addEventListener('submit', async (event) => {
         throw error;
       }
     } else {
-      const effect = decodeEffect(imageWindow, { image: preview, width: image.width, height: image.height, tile, before: badge });
+      const effect = decodeEffect(imageWindow, { image: preview, width: image.width, height: image.height, tile, before: stageList });
       try {
         const message = await extractMessage(image.data, key, async (stage) => {
           state.stage = stage;
@@ -443,34 +440,46 @@ select('copy-message').addEventListener('click', (event) => {
   if (state.result) void copyValue(state.result.message, event.currentTarget, select('decoded-message'));
 });
 select('paste-key').addEventListener('click', async () => {
-  const state = current();
-  let done = false;
-  const fallback = (note = PASTE_FALLBACK) => {
-    if (done || state !== current()) return;
+  const state = states.decode;
+  if (activeMode !== 'decode' || state.working) return;
+  window.clearTimeout(pasteTimer);
+  const id = pasteRequests.begin();
+  const isCurrent = () => pasteRequests.isCurrent(id) && activeMode === 'decode' && !state.working;
+  const showFallback = (note) => {
+    if (!isCurrent()) return;
     state.keyNote = note;
     render();
     keyInput.focus();
     liveStatus.textContent = note;
   };
-  // Some browsers wait for the user to confirm a paste prompt; offer manual paste meanwhile.
-  const timer = window.setTimeout(fallback, 1500);
+  // Some browsers wait for the user to confirm a paste prompt: offer manual entry meanwhile.
+  // The request stays current, so a later confirmation still fills the field unless the
+  // user has typed, pasted again, left Decode, or started decoding.
+  pasteTimer = window.setTimeout(() => showFallback(PASTE_FALLBACK), 1500);
+  let text;
   try {
     if (!navigator.clipboard?.readText) throw new Error('Clipboard reading is unavailable.');
-    // Match a manual paste into a single-line field: drop line breaks, respect maxlength.
-    const text = (await navigator.clipboard.readText()).replace(/[\r\n]+/g, '').slice(0, MAX_KEY_LENGTH);
-    window.clearTimeout(timer);
-    if (!text) return fallback('The clipboard is empty. Copy the recovery key, then paste or type it here.');
-    done = true;
-    if (state !== current() || state.working) return;
-    state.key = text;
-    keyInput.value = text;
-    state.keyNote = '';
-    changeInput();
-    liveStatus.textContent = 'Recovery key pasted.';
+    text = await navigator.clipboard.readText();
   } catch {
-    window.clearTimeout(timer);
-    fallback();
+    if (!isCurrent()) return;
+    window.clearTimeout(pasteTimer);
+    showFallback(PASTE_FALLBACK);
+    return;
   }
+  if (!isCurrent()) return;
+  window.clearTimeout(pasteTimer);
+  // Match a manual paste into a single-line field: drop line breaks, respect maxlength.
+  text = text.replace(/[\r\n]+/g, '').slice(0, MAX_KEY_LENGTH);
+  if (!text) {
+    showFallback(PASTE_EMPTY);
+    return;
+  }
+  pasteRequests.invalidate();
+  state.key = text;
+  keyInput.value = text;
+  state.keyNote = '';
+  changeInput();
+  liveStatus.textContent = 'Recovery key pasted.';
 });
 
 select('try-decode').addEventListener('click', () => {
@@ -484,16 +493,5 @@ select('try-decode').addEventListener('click', () => {
   void setImage('decode', () => new File([encoded.blob], encoded.name, { type: 'image/png' }));
   keyInput.focus();
 });
-
-// Finish the dot matrix reveal: drop the mask once the workspace has sharpened.
-const root = document.documentElement;
-const endReveal = () => root.classList.remove('reveal');
-if (prefersReducedMotion()) endReveal();
-else {
-  select('workspace').addEventListener('animationend', (event) => {
-    if (event.target === event.currentTarget && !event.pseudoElement) endReveal();
-  });
-  window.setTimeout(endReveal, 2500);
-}
 
 void useSample();
