@@ -19,7 +19,7 @@ The exported PNG keeps the cover’s dimensions and alpha channel but replaces e
 
 ## Motion
 
-- On first load, the whole page appears pixelated and resolves once into the sharp interface in about 0.8 seconds. The effect is an SVG filter applied to the live page, so the controls stay accessible and responsive while it plays.
+- On first load, the sample photo resolves from coarse pixels into the sharp image in about half a second. It is drawn on a canvas over the photo; the rest of the page appears immediately.
 - Encode rebuilds the cover as a mosaic of abstract tiles in its own colours while the work runs, then settles on the encoded PNG.
 - Decode shows three stages, each tied to the real step: read payload, derive key, and verify and decrypt. On success, a display-only copy of the PNG briefly refines from blocks to a smoothed image and returns to the pixelated original. Tiles then dissolve to reveal the recovered text. A wrong key or damaged payload skips these animations and reveals nothing.
 
@@ -58,6 +58,8 @@ PixelCipher/
 ├── server.js                    Local file server with deployment header parity
 ├── vercel.json                  Static deployment and security headers
 ├── README.md
+├── DESIGN.md                    Design system: tokens, components, exceptions
+├── DESIGN-REVIEW.md             Review rounds, skills used, evidence
 ├── CLAUDE-CODE-PROMPT.md       Independent release-review prompt
 └── SECURITY-REVIEW.md
 ```

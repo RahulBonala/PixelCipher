@@ -1,45 +1,42 @@
 # Design review
 
-The interface was redesigned and then reviewed from the user's side in repeated rounds until no findings remained. Each round used the critique, UX copy, accessibility, design-system, and code-review checklists, followed by the browser test suite.
+The interface was reviewed from the user's side and fixed in repeated rounds until a full pass found nothing. The design system those rounds produced is in [DESIGN.md](DESIGN.md).
 
-## Why the previous version read as generic
+## Skills used
 
-- A graphite background with a single mint accent, with every element in an 8 px rounded box. This is the default look of generated dashboards.
-- No visible title on the workspace, and five accent-coloured links competing with the main button.
-- After encoding, **Encode message** stayed the filled button while **Download PNG**, the next step, was an outline button.
-- A checkerboard behind an opaque photo, which looked like a rendering bug, and a letterboxed image far from its label.
-- The Encode and Decode switch shared the site navigation bar with a duplicate **Workspace** link.
-- A CSS-drawn file icon that resembled a broken image, a recovered message set in letter-spaced monospace, and an uppercase "eyebrow" label.
+| Skill | Used for |
+|---|---|
+| VectorLab `ux-audit` and its domain checklists (anti-slop, spacing, typography, colour-palette, viewports, page-patterns, forms, keyboard, icon-buttons, verbs, errors, labels, loaders, empty-states, motion, reduced-motion) | Hard-rule pass or fail on every screen |
+| `frontend-design` | Checking the look against the common signs of generated design |
+| `website-design:web-review`, `ui-design-review:ui-review` | Reviewing the rendered pages at 375, 768, 1280 and 1440 px in both themes |
+| `website-design:web-design-system` | Writing DESIGN.md |
+| `ui-design-review:ui-polish` | Fixing within the system, then checking the result rendered |
+| `design-skills:accessibility-audit`, `design-skills:ux-writing`, `humanizer` | WCAG 2.2 AA, interface copy, and the How it works prose |
+| `design:design-critique`, `design:ux-copy`, `design:accessibility-review`, `design:design-system`, `engineering:code-review` | The first round |
+| `superpowers:verification-before-completion` | No claim without a fresh run |
 
-## Decisions
+Not applicable: surfaces and transitions (there are no dialogs or drawers), and defaults (saving drafts would store secret messages in the browser).
 
-| Area | Decision | Reason |
+## First round
+
+- Replaced the generated-looking graphite and mint theme. Fixed the hierarchy so the next step is the filled button. Fixed the image frame and moved the mode switch into the panel.
+- Raised field borders from 1.3:1 to over 3:1 contrast. Renamed "User Paste" to "Paste key". Fixed a 4 px overflow at 320 px.
+
+## Second round (hard-rule failures)
+
+| Rule | Was | Now |
 |---|---|---|
-| Palette | Paper and ink, with one cobalt accent reserved for state: focus, progress, the hidden bit, success. Dark mode follows the system setting. | The photo should be the only colourful thing on screen. |
-| Layout | A full-height tool panel beside a neutral image area. No floating cards. | It reads as a tool, not a dashboard template. |
-| Image frame | Takes the picture's own proportions using container query units. The label, shadow, and transparency checkerboard sit on the image itself. | Labels stay attached to what they describe. The checkerboard only appears where pixels are transparent. |
-| Actions | One filled button per state. After encoding, **Download PNG** is filled and **Encode message** becomes outlined. | The emphasis follows the next step. |
-| Steps | Numbered fields (1 Image, 2 Message, 3 Key). The numbers come from CSS counters on the row, outside the label. | Shows the sequence without changing accessible names. Decode renumbers to two steps automatically. |
-| Capacity | A hairline meter inside the bottom edge of the message box. | Shows how full the image is without adding another rule to the layout. |
-| Copy | "User Paste" became **Paste key**. The wrong-key error now says how to fix it. Hints are shorter. Decode has its own intro line. | Clear and specific. Every message says what happened and what to do next. |
+| Common signs of generated design | Warm cream background, tinted near-black dark mode, monospace data labels, a "→" on a label, "·" in page titles | Neutral photo-tool greys, sans labels, plain titles |
+| Typography | Weights up to 700, sizes 13 and 15 px, article line height 1.7 | Weights 400 and 600, sizes 12, 14 and 16 px plus headings, line height 1.6 |
+| Spacing | 18, 14, 10, 6, 9, 28 and 3 px values; article lines up to about 100 characters | 4 and 8 px scale; article lines at most 75 characters |
+| Colour and depth | Shadows up to 0.12 alpha, raised items without borders, the format table without a frame | Shadows under 0.08 with 1 px borders; table in a bordered frame |
+| Viewports | Five breakpoints; tabs, links and toggles under 44 px | One breakpoint at 768 px; every target at least 44 px |
+| Forms and labels | Checked only on submit, error far below the field, placeholders as instructions, hidden result label, required fields unmarked, no warning before leaving | Checked when leaving a field, error under the field, no placeholders, visible label, "All fields are required", leave warning for an unsaved message |
+| Motion | Page-open animated `filter` for 760 ms; the meter animated `width`; 120 ms durations | Canvas reveal on the photo only; the meter scales; 150 ms token |
+| Loaders, empty states, errors, icon buttons | No 100 ms delay, an empty state without a heading or button, four errors without a next step, toggle without a tooltip | All added |
 
-## Accessibility (WCAG 2.1 AA, plus 2.2 AA target size)
+## Evidence from the final pass
 
-- Field and control borders were 1.34:1 in light mode and 1.27:1 in dark mode, which fails 1.4.11. The `--field` token now gives 3.3:1 in light mode and 3.5:1 in dark mode against the panel.
-- All text pairs pass 4.5:1 in both themes. The lowest is muted text on the image area in light mode, at 5.08:1.
-- The phone layout hides the panel heading visually but keeps it for screen readers. It used to be removed from the accessibility tree.
-- Text buttons are at least 24 px tall.
-- An invalid field that has focus shows an error-coloured ring rather than the accent ring.
-- axe finds no violations in either theme, at 1440 px and 390 px, in the encode, encoded, wrong-key, recovered, and How it works states.
-
-## Design system
-
-- All colour, type, space, radius, shadow, and motion values are tokens on `:root`. The type scale is 12, 13, 14, 15, 16, 20, 24, and a fluid display size. It used to have 11 ad hoc sizes.
-- The only literal colours left are the two example swatches on How it works. They show the exact red 180 and red 181 that the text describes.
-- The canvas animations read `--fx-rgb` and `--stage`, so they follow the theme.
-
-## Verification
-
-- `npm test`: 10 passed.
-- `npm run test:browser`: 16 passed in Chromium, Firefox, and WebKit. This includes layout at 320 to 1440 px, keyboard order, offline encode and decode, and axe.
-- The suite found a 4 px horizontal overflow at 320 px, caused by the site navigation. It was fixed and the suite was run again.
+- Unit tests: 10 passed. Browser suite: 16 passed in Chromium 149, Firefox 151 and WebKit 26.5 (layout from 320 to 1440 px, keyboard order, offline encode and decode, axe).
+- axe with WCAG 2.2 AA rules: 0 violations in every state (encode, error after leaving a field, encoded, empty Decode, wrong key, recovered, How it works) at 375 and 1280 px, and in the start state and How it works at 768 and 1440 px, in light and dark.
+- Measured on the rendered page: no horizontal overflow at any width, weights 400 and 600 only, no text under 12 px, field values at 16 px, every tap target at least 44 px, article lines at most 75 characters.

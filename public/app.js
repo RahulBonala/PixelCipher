@@ -5,7 +5,7 @@ import {
 import { encodedFilename, MAX_IMAGE_PIXELS, readImage, writePng } from './images.js';
 import { pixelateInSlices, tileSize } from './pixelate.js';
 import {
-  cancelEffects, decodeEffect, encodeEffect, prefersReducedMotion, revealText, wait, yieldTask, yieldToPaint,
+  cancelEffects, decodeEffect, encodeEffect, prefersReducedMotion, revealImage, revealText, wait, yieldTask, yieldToPaint,
 } from './effects.js';
 import { createLatestGate } from './requests.js';
 
@@ -47,7 +47,7 @@ message.maxLength = Math.floor(MAX_IMAGE_PIXELS * 3 / 8);
 function createState() {
   return {
     image: null, key: '', showKey: false, keyNote: '', error: '', invalid: null, result: null,
-    loading: false, working: false, stage: '', request: 0,
+    loading: false, loadingShown: false, working: false, stage: '', request: 0,
   };
 }
 
@@ -68,11 +68,21 @@ function renderKey() {
   const state = current();
   keyInput.type = state.showKey ? 'text' : 'password';
   select('toggle-key').setAttribute('aria-label', state.showKey ? 'Hide key' : 'Show key');
+  select('toggle-key').title = state.showKey ? 'Hide key' : 'Show key';
   select('toggle-key').classList.toggle('key-visible', state.showKey);
+}
+
+// The error sits under the field it is about, or under the action when it concerns the whole form.
+function placeError(field) {
+  const anchor = field === message ? message.parentElement
+    : field === keyInput ? keyInput.parentElement
+      : field === dropZone ? dropZone : action;
+  if (anchor.nextElementSibling !== errorNotice) anchor.after(errorNotice);
 }
 
 function renderError() {
   const state = current();
+  placeError(state.invalid);
   errorNotice.hidden = !state.error;
   errorNotice.textContent = state.error;
   for (const input of [dropZone, message, keyInput]) {
@@ -97,9 +107,6 @@ function render() {
   count.classList.toggle('over-capacity', overCapacity);
 
   select('form-title').textContent = encode ? 'Hide a message' : 'Reveal a message';
-  select('panel-intro').textContent = encode
-    ? 'Encrypted with your key. Nothing leaves this browser.'
-    : 'Open the PNG you received and enter its key.';
   const meter = select('capacity-meter');
   meter.style.setProperty('--fill', image ? String(Math.min(1, size / Math.max(1, image.capacity))) : '0');
   meter.classList.toggle('over-capacity', overCapacity);
@@ -108,9 +115,8 @@ function render() {
   select('paste-key').hidden = encode;
   select('use-sample').hidden = !encode || Boolean(image?.sample) || state.loading;
 
-  keyInput.placeholder = encode ? 'Enter a key or generate one' : 'Paste or type the original key';
   select('key-help').textContent = state.keyNote || (encode
-    ? 'At least 16 characters. Share it separately from the PNG.'
+    ? 'At least 16 characters. Keep it apart from the PNG.'
     : 'Use the exact key that encoded this PNG.');
   select('key-help').classList.toggle('attention', Boolean(state.keyNote));
 
@@ -129,12 +135,17 @@ function render() {
   preview.alt = encode && result ? 'Encoded, pixelated image'
     : image?.sample ? 'A lighthouse on a rocky Atlantic coast at dusk' : 'Selected image';
   select('empty-preview').hidden = Boolean(image) || state.loading;
-  select('empty-preview').textContent = encode ? 'Drop an image here or choose one' : 'Drop an encoded PNG here or choose one';
+  select('empty-title').textContent = encode ? 'No image yet' : 'No PNG yet';
+  select('empty-text').textContent = encode
+    ? 'Choose a photo to hide your message in, or drop it here.'
+    : 'Open the PNG you received to reveal its message, or drop it here.';
+  select('empty-choose').textContent = encode ? 'Choose image' : 'Choose PNG';
 
   const shown = encode && result && !state.working ? { ...image, name: result.name, format: 'PNG' } : image;
-  select('file-name').textContent = state.loading ? 'Opening image…'
+  // Loading text appears only after 100 ms, so fast opens never flicker.
+  select('file-name').textContent = state.loadingShown ? 'Opening image…'
     : shown ? shown.name : encode ? 'Choose image' : 'Choose encoded PNG';
-  select('file-info').textContent = state.loading ? 'Reading pixels'
+  select('file-info').textContent = state.loadingShown ? 'Reading pixels'
     : shown ? `${shown.width} × ${shown.height} px, ${shown.format}`
       : encode ? 'PNG, JPEG, or WebP up to 16 MB' : 'PNG up to 52 MB';
   select('file-action').textContent = image ? 'Change' : 'Browse';
@@ -221,6 +232,12 @@ async function setImage(mode, getFile, sample = false) {
   if (state === current()) cancelEffects();
   clearError(state);
   state.loading = true;
+  state.loadingShown = false;
+  window.setTimeout(() => {
+    if (request !== state.request || !state.loading) return;
+    state.loadingShown = true;
+    if (state === current()) render();
+  }, 100);
   if (state === current()) render();
 
   try {
@@ -241,6 +258,7 @@ async function setImage(mode, getFile, sample = false) {
   } finally {
     if (request === state.request) {
       state.loading = false;
+      state.loadingShown = false;
       if (state === current()) render();
     }
   }
@@ -318,6 +336,33 @@ for (const event of ['dragover', 'drop']) {
 }
 
 message.addEventListener('input', changeInput);
+
+// Validate a field when the person leaves it, never while they type. Moving to the
+// field's own helpers (Generate key, Show key, Paste key) or to the other mode is not
+// leaving it. WebKit does not focus buttons on click, so the pointer target counts too.
+let pointerTarget = null;
+document.addEventListener('pointerdown', (event) => { pointerTarget = event.target; }, true);
+document.addEventListener('pointerup', () => window.setTimeout(() => { pointerTarget = null; }), true);
+const fieldHelpers = new Set(['generate-key', 'toggle-key', 'paste-key']);
+function validateOnLeave(field, event) {
+  const state = current();
+  const next = event.relatedTarget ?? pointerTarget?.closest?.('button, a, [role="tab"]');
+  if (state.working || state.loading || !document.hasFocus()) return;
+  if (next && (fieldHelpers.has(next.id) || next.getAttribute('role') === 'tab')) return;
+  if (state.error && state.invalid !== field) return;
+  let text = '';
+  if (field === message && isEncode()) {
+    if (!message.value.length) text = 'Enter a message to hide.';
+    else if (state.image && messageBytes(message.value) > state.image.capacity) {
+      text = 'The message is too large for this image. Shorten it or use a larger image.';
+    }
+  } else if (field === keyInput && !(isEncode() ? validRecoveryKey : validDecodeKey)(keyInput.value)) {
+    text = isEncode() ? KEY_LENGTH_ERROR : DECODE_KEY_ERROR;
+  }
+  if (text) fail(state, text, field);
+}
+message.addEventListener('blur', (event) => validateOnLeave(message, event));
+keyInput.addEventListener('blur', (event) => validateOnLeave(keyInput, event));
 keyInput.addEventListener('input', () => {
   // A manual edit wins over any clipboard read still in flight.
   invalidatePaste();
@@ -445,6 +490,17 @@ async function copyValue(value, button, field) {
   }
 }
 
+select('empty-choose').addEventListener('click', () => imageInput.click());
+select('download-png').addEventListener('click', () => {
+  if (states.encode.result) states.encode.result.downloaded = true;
+});
+// A typed message is lost on navigation until its PNG has been downloaded.
+window.addEventListener('beforeunload', (event) => {
+  if (!message.value.length || states.encode.result?.downloaded) return;
+  event.preventDefault();
+  event.returnValue = '';
+});
+
 select('copy-key').addEventListener('click', (event) => {
   const state = current();
   if (state.result) void copyValue(state.result.key, event.currentTarget, keyInput);
@@ -508,4 +564,12 @@ select('try-decode').addEventListener('click', () => {
   keyInput.focus();
 });
 
-void useSample();
+// The page's one unprompted motion: the sample photo resolves from coarse pixels once.
+void useSample().then(async (opened) => {
+  const image = states.encode.image;
+  if (!opened || !image || activeMode !== 'encode' || states.encode.result) return;
+  await preview.decode().catch(() => {});
+  // The person may have switched mode or chosen another image while the photo decoded.
+  if (activeMode !== 'encode' || states.encode.image !== image || states.encode.result) return;
+  await revealImage(imageWindow, { image: preview, width: image.width, height: image.height });
+});

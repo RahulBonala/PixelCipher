@@ -44,7 +44,7 @@ async function openPage(context) {
   return page;
 }
 
-// Records effect layers, decode stages, and when the pixelated opening resolves.
+// Records effect layers and decode stages. (openingEnded stays null: there is no CSS page-open animation.)
 const watchEffects = () => {
   window.__fx = { layers: [], stages: [], openingEnded: null };
   document.addEventListener('animationend', (event) => {
@@ -365,7 +365,7 @@ try {
           await fresh.getByLabel('Recovery key', { exact: true }).fill(original.key);
           await fresh.getByRole('button', { name: 'Decode message' }).click();
           await status(fresh, '#decode-result', 'Message recovered');
-          assert.equal(await fresh.getByLabel('Recovered message').inputValue(), originalMessage);
+          assert.equal(await fresh.getByRole('textbox', { name: 'Message recovered' }).inputValue(), originalMessage);
           if (name === 'chromium') {
             await freshContext.grantPermissions(['clipboard-read', 'clipboard-write']);
             await fresh.getByRole('button', { name: 'Copy message' }).click();
@@ -395,7 +395,7 @@ try {
           await fresh.getByRole('tab', { name: 'Decode' }).click();
           await decode(fresh, filePayload('sample-export.png', sampleOutput), customKey);
           await status(fresh, '#decode-result', 'Message recovered');
-          assert.equal(await fresh.getByLabel('Recovered message').inputValue(), originalMessage);
+          assert.equal(await fresh.getByRole('textbox', { name: 'Message recovered' }).inputValue(), originalMessage);
         } finally {
           await freshContext.close();
         }
@@ -491,7 +491,7 @@ try {
           await page2.getByRole('button', { name: 'Decode message' }).click();
           await status(page2, '#decode-result', 'Message recovered');
           metrics.decodeMs = Date.now() - started;
-          assert.equal(await page2.getByLabel('Recovered message').inputValue(), 'hello');
+          assert.equal(await page2.getByRole('textbox', { name: 'Message recovered' }).inputValue(), 'hello');
           await assertFits(page2, { width: 1440, height: 900 }, '#decode-result');
           await assertFits(page2, { width: 390, height: 844 }, '#decode-result');
           await page2.setViewportSize({ width: 1280, height: 720 });
@@ -514,10 +514,10 @@ try {
           // Older exports: a real pre-animation export and a short-key v1 payload.
           await decode(page2, filePayload('legacy-v1-export.png', await fixture('legacy-v1-export.png')), 'legacy fixture recovery key 01');
           await status(page2, '#decode-result', 'Message recovered');
-          assert.equal(await page2.getByLabel('Recovered message').inputValue(), 'Legacy export ✓ hello');
+          assert.equal(await page2.getByRole('textbox', { name: 'Message recovered' }).inputValue(), 'Legacy export ✓ hello');
           await decode(page2, filePayload('legacy-v1-short-key.png', await fixture('legacy-v1-short-key.png')), 'short-k3y');
           await status(page2, '#decode-result', 'Message recovered');
-          assert.equal(await page2.getByLabel('Recovered message').inputValue(), 'short legacy key');
+          assert.equal(await page2.getByRole('textbox', { name: 'Message recovered' }).inputValue(), 'short legacy key');
           assert.equal(freshRequests.length, freshBefore, 'Decoding made zero HTTP requests');
         } finally {
           await fresh.close();
@@ -608,7 +608,7 @@ try {
         await settleClip(page, 10, 'resolve', 'arrived after starting');
         await status(page, '#decode-result', 'Message recovered');
         assert.equal(await key.inputValue(), 'short-k3y');
-        assert.equal(await page.getByLabel('Recovered message').inputValue(), 'short legacy key');
+        assert.equal(await page.getByRole('textbox', { name: 'Message recovered' }).inputValue(), 'short legacy key');
       } finally {
         await browser.close();
       }
@@ -658,7 +658,7 @@ try {
         await page.getByLabel('Recovery key', { exact: true }).fill(customKey);
         await page.getByRole('button', { name: 'Decode message' }).click();
         await status(page, '#decode-result', 'Message recovered');
-        assert.equal(await page.getByLabel('Recovered message').inputValue(), 'hello');
+        assert.equal(await page.getByRole('textbox', { name: 'Message recovered' }).inputValue(), 'hello');
         const fx = await page.evaluate(() => window.__fx);
         assert.deepEqual(fx.layers, [], 'No animation layers with reduced motion');
         assert.deepEqual(fx.stages, ['read', 'derive', 'decrypt'], `Stages still report progress: ${fx.stages}`);

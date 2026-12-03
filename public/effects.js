@@ -249,7 +249,7 @@ export function encodeEffect(host, { source, width, height, tile, before }) {
   return {
     async settle() {
       await wait(start + MIN_PLAY - performance.now(), layer.signal);
-      await layer.fadeOut(260);
+      await layer.fadeOut(300);
     },
     cancel: () => layer.destroy(),
   };
@@ -304,7 +304,7 @@ export function decodeEffect(host, { image, width, height, tile, before }) {
       }
       return;
     }
-    const t = now - refineStart;
+    const t = Math.max(0, now - refineStart);   // frame time can precede refineStart
     const steps = [[0, 6], [140, 3], [260, 1.5], [370, 0]];
     const level = steps.findLast(([from]) => t >= from)[1];
     context.imageSmoothingEnabled = level === 0;
@@ -322,10 +322,42 @@ export function decodeEffect(host, { image, width, height, tile, before }) {
       if (layer.signal.aborted) return;
       refineStart = performance.now();
       await wait(620, layer.signal);
-      await layer.fadeOut(280);
+      await layer.fadeOut(300);
     },
     cancel: () => layer.destroy(),
   };
+}
+
+// First load: the sample photo resolves from coarse blocks to the real image, then the
+// overlay fades. Canvas only; nothing on the page itself is animated.
+export function revealImage(host, { image, width, height }) {
+  if (prefersReducedMotion()) return Promise.resolve();
+  readTheme();
+  const layer = new Layer(host);
+  const { fit, position } = imageFit(image);
+  const rect = fitRect(layer.width, layer.height, width, height, fit, position);
+  const buffers = new Map();
+  const blocks = (size) => {
+    if (!buffers.has(size)) {
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(rect.w / size));
+      canvas.height = Math.max(1, Math.round(rect.h / size));
+      canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+      buffers.set(size, canvas);
+    }
+    return buffers.get(size);
+  };
+  const steps = [[0, 32], [100, 16], [200, 8], [300, 4]];
+  const start = performance.now();
+  layer.run((now) => {
+    // A frame's timestamp can precede the start time captured just before it.
+    const t = Math.max(0, now - start);
+    const context = layer.context;
+    context.clearRect(0, 0, layer.width, layer.height);
+    context.imageSmoothingEnabled = false;
+    context.drawImage(blocks(steps.findLast(([from]) => t >= from)[1]), rect.x, rect.y, rect.w, rect.h);
+  });
+  return wait(400, layer.signal).then(() => layer.fadeOut(150));
 }
 
 // Recovered text: abstract tiles cover the field and dissolve left to right.

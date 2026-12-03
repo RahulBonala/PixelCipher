@@ -81,7 +81,7 @@ class PixelBits {
       }
       this.channel += 4 - component;
     }
-    throw new SteganographyError('The image ended before the whole payload could be read.');
+    throw new SteganographyError('The hidden message is cut short. Open the original PNG.');
   }
 
   read(length) {
@@ -146,12 +146,12 @@ export async function extractMessage(pixels, recoveryKey, onStage = async () => 
     throw new SteganographyError(missingPayload);
   }
   if (header[VERSION_OFFSET] !== VERSION) {
-    throw new SteganographyError('This PNG uses an unsupported PixelCipher format version.');
+    throw new SteganographyError('This PNG uses an unsupported PixelCipher format. Ask the sender to encode it again.');
   }
 
   const length = new DataView(header.buffer).getUint32(LENGTH_OFFSET);
   if (length <= TAG_BYTES || length > capacity + TAG_BYTES) {
-    throw new SteganographyError('The hidden message is incomplete or damaged.');
+    throw new SteganographyError('The hidden message is incomplete or damaged. Open the original PNG, not a copy from a chat app.');
   }
   const ciphertext = stream.read(length);
   const salt = header.subarray(SALT_OFFSET, IV_OFFSET);

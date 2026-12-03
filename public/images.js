@@ -84,7 +84,7 @@ function makeCanvas(width, height, options) {
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext('2d', options);
-  if (!context) throw new Error('This browser could not prepare the image.');
+  if (!context) throw new Error('This browser could not prepare the image. Try again, or use another browser.');
   return { canvas, context };
 }
 
@@ -92,7 +92,7 @@ function canvasPng(canvas) {
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
       if (blob) resolve(blob);
-      else reject(new Error('The browser could not write the PNG.'));
+      else reject(new Error('The PNG could not be created. Try again.'));
     }, 'image/png');
   });
 }
@@ -109,7 +109,7 @@ async function previewPng(source, width, height) {
 export async function readImage(file, mode, makePreview = true) {
   const decoding = mode === 'decode';
   const maxBytes = decoding ? MAX_PNG_BYTES : MAX_COVER_BYTES;
-  if (!file.size) throw new Error('The selected file is empty.');
+  if (!file.size) throw new Error('The selected file is empty. Choose another file.');
   if (file.size > maxBytes) throw new Error(`Choose an image up to ${maxBytes / 1_000_000} MB.`);
 
   const header = new Uint8Array(await fileBytes(file.slice(0, 33)));
