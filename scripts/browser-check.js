@@ -224,7 +224,7 @@ try {
       assert.match(html, /<link rel="icon" href="\/assets\/mark\.svg" type="image\/svg\+xml">/, `${path} tab icon`);
       assert.match(html, /<img class="mark" src="\/assets\/mark\.svg" alt="" width="24" height="24">/, `${path} header mark`);
     }
-    for (const [path, type] of [['/assets/mark.svg', 'image/svg+xml'], ['/assets/mark.png', 'image/png'], ['/assets/mark-180.png', 'image/png'], ['/favicon.ico', 'image/x-icon']]) {
+    for (const [path, type] of [['/assets/mark.svg', 'image/svg+xml'], ['/assets/mark.png', 'image/png'], ['/assets/mark-180.png', 'image/png'], ['/favicon.ico', 'image/vnd.microsoft.icon']]) {
       const icon = await fetch(new URL(path, origin));
       assert.equal(icon.status, 200, path);
       assert.equal(icon.headers.get('content-type'), type, path);

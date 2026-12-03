@@ -11,7 +11,7 @@ const types = new Map([
   ['.jpg', 'image/jpeg'],
   ['.png', 'image/png'],
   ['.svg', 'image/svg+xml'],
-  ['.ico', 'image/x-icon'],
+  ['.ico', 'image/vnd.microsoft.icon'],
   ['.woff2', 'font/woff2'],
   ['.txt', 'text/plain; charset=utf-8'],
 ]);
