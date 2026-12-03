@@ -29,7 +29,7 @@ The review covers the browser application, its local server, static Vercel confi
 - Firefox opens some truncated PNGs that Chromium and WebKit reject. The missing rows are treated as transparent, so decode still fails closed.
 - Browser settings that block reading canvas pixels, such as Firefox’s strictest fingerprinting protection, leave the image with zero capacity. Firefox’s canvas randomization was tested and still recovered the message.
 - Browsers may offer to save the masked recovery key field in a password manager. Saving it is the user’s choice.
-- Tests run against the shipped static files on localhost. Account-level Vercel settings and the final deployed URL are outside that test scope.
+- Local tests run against the shipped static files on localhost. Account-level Vercel settings are outside the test scope; the deployed checks below cover one live URL at one revision.
 
 ## Verification results
 
@@ -38,3 +38,13 @@ The review covers the browser application, its local server, static Vercel confi
 - Tested layout widths ranged from 320 to 1,440 pixels, including 200% and 400% zoom. Automated axe checks reported zero violations in the tested Encode and Decode states.
 - The HTTP checks confirmed the configured headers and that requests for project files outside the public directory were rejected. `vercel.json` validated against Vercel’s published schema.
 - The npm advisory audit reported zero known vulnerabilities for the pinned development package tree.
+
+## Deployed verification
+
+On 2026-12-03, `https://pixelcipher-sigma.vercel.app/` was checked at commit `5a70d0f`. The Vercel account used for testing could not see the deployment, so whether that URL is a Preview or the production domain was not confirmed.
+
+- HTTP redirected to HTTPS, and HSTS was served. Every app file carried the configured Content-Security-Policy, Referrer-Policy, X-Content-Type-Options, and Permissions-Policy headers.
+- The served HTML, scripts, stylesheet, fonts, and images were byte-for-byte identical to the commit. Project files outside `public/` returned 404, and POST returned 405.
+- All 23 browser checks passed in Chromium 149, Firefox 151, and WebKit 26.5. They encoded `hello` with HTTP and HTTPS blocked after load, downloaded a 1,536 × 1,024 pixelated PNG, rejected a wrong key in a fresh session, recovered `hello` exactly, decoded both legacy fixtures, and recovered PNGs across all browser pairs.
+- 102 requests across every session were same-origin GETs for 11 static files. None carried a key or message. Storage, cookies, IndexedDB, and CacheStorage were empty, no CSP violations occurred, and axe reported zero WCAG A/AA violations in Chromium.
+- Not verified: real Safari or Brave private windows, which may perturb canvas readback.
