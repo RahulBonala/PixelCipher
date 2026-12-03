@@ -45,7 +45,7 @@ message.maxLength = Math.floor(MAX_IMAGE_PIXELS * 3 / 8);
 
 function createState() {
   return {
-    image: null, key: '', showKey: false, keyNote: '', error: '', invalid: null, result: null,
+    image: null, key: '', keyNote: '', error: '', invalid: null, result: null, concealedBytes: 0,
     loading: false, loadingShown: false, working: false, stage: '', request: 0,
   };
 }
@@ -63,13 +63,9 @@ function formatBytes(bytes) {
   return `${number.format(Math.floor(bytes / 100) / 10)} kB`;
 }
 
-function renderKey() {
-  const state = current();
-  keyInput.type = state.showKey ? 'text' : 'password';
-  select('toggle-key').setAttribute('aria-label', state.showKey ? 'Hide key' : 'Show key');
-  select('toggle-key').title = state.showKey ? 'Hide key' : 'Show key';
-  select('toggle-key').classList.toggle('key-visible', state.showKey);
-}
+// The recovery key is never shown: the field is always masked and has no reveal
+// control. Copy is the only way to take the key out of the page.
+const COPY_BLOCKED = 'Clipboard access is unavailable, so the key was not copied. Allow clipboard access and try again.';
 
 // The error sits under the field it is about, or under the action when it concerns the whole form.
 function placeError(field) {
@@ -99,7 +95,9 @@ function render() {
   const encode = isEncode();
   const state = current();
   const { image, result } = state;
-  const size = messageBytes(message.value);
+  // After encoding, the message is erased and only its size remains on screen.
+  const concealed = encode && Boolean(result) && state.concealedBytes > 0;
+  const size = concealed ? state.concealedBytes : messageBytes(message.value);
   const overCapacity = encode && Boolean(image) && size > image.capacity;
   const count = select('byte-count');
   count.textContent = `${number.format(size)} ${size === 1 ? 'byte' : 'bytes'}`;
@@ -110,6 +108,9 @@ function render() {
   meter.style.setProperty('--fill', image ? String(Math.min(1, size / Math.max(1, image.capacity))) : '0');
   meter.classList.toggle('over-capacity', overCapacity);
   select('message-field').hidden = !encode;
+  message.hidden = concealed;
+  select('message-mask').hidden = !concealed;
+  select('copy-field-key').hidden = !encode || !keyInput.value;
   select('generate-key').hidden = !encode;
   select('paste-key').hidden = encode;
   select('use-sample').hidden = !encode || Boolean(image?.sample) || state.loading;
@@ -175,7 +176,6 @@ function render() {
     download.removeAttribute('download');
   }
   select('decoded-message').value = encode ? '' : (result?.message ?? '');
-  renderKey();
   renderError();
 }
 
@@ -201,6 +201,7 @@ function switchMode(mode) {
 function discardResult(state) {
   if (state.result?.url) URL.revokeObjectURL(state.result.url);
   state.result = null;
+  state.concealedBytes = 0;
 }
 
 function clearError(state) {
@@ -342,7 +343,7 @@ message.addEventListener('input', changeInput);
 let pointerTarget = null;
 document.addEventListener('pointerdown', (event) => { pointerTarget = event.target; }, true);
 document.addEventListener('pointerup', () => window.setTimeout(() => { pointerTarget = null; }), true);
-const fieldHelpers = new Set(['generate-key', 'toggle-key', 'paste-key']);
+const fieldHelpers = new Set(['generate-key', 'copy-field-key', 'paste-key']);
 function validateOnLeave(field, event) {
   const state = current();
   const next = event.relatedTarget ?? pointerTarget?.closest?.('button, a, [role="tab"]');
@@ -369,17 +370,22 @@ keyInput.addEventListener('input', () => {
   current().keyNote = '';
   changeInput();
 });
-select('toggle-key').addEventListener('click', () => {
-  current().showKey = !current().showKey;
-  renderKey();
-});
 select('generate-key').addEventListener('click', () => {
   const state = current();
   state.key = generateKey();
-  state.showKey = true;
   keyInput.value = state.key;
   changeInput();
-  liveStatus.textContent = 'A new recovery key was generated.';
+  liveStatus.textContent = 'A new recovery key was generated. It stays hidden; use Copy to take it.';
+});
+select('copy-field-key').addEventListener('click', (event) => {
+  if (isEncode() && keyInput.value) void copyValue(keyInput.value, event.currentTarget, keyInput, true);
+});
+select('new-message').addEventListener('click', () => {
+  // The encoded PNG stays available; typing the new message replaces it.
+  states.encode.concealedBytes = 0;
+  clearError(states.encode);
+  render();
+  message.focus();
 });
 
 form.addEventListener('submit', async (event) => {
@@ -394,6 +400,11 @@ form.addEventListener('submit', async (event) => {
   // Starting work makes any pending paste stale.
   invalidatePaste();
   if (!image) return fail(state, encode ? 'Choose a cover image first.' : 'Choose an encoded PNG first.', dropZone, true);
+  if (encode && state.result && state.concealedBytes) {
+    fail(state, 'This message is already encoded. Select Write a new message to hide another one.', message);
+    select('new-message').focus();
+    return;
+  }
   if (encode && !text.length) return fail(state, 'Enter a message to hide.', message, true);
   if (encode && messageBytes(text) > image.capacity) {
     return fail(state, 'The message is too large for this image. Shorten it or use a larger image.', message, true);
@@ -420,6 +431,9 @@ form.addEventListener('submit', async (event) => {
         const pixels = await embedMessage(image.data, text, key);
         const blob = await writePng(pixels, image.width, image.height);
         state.result = { blob, url: URL.createObjectURL(blob), name: encodedFilename(image.name), key };
+        // Erase the typed message from the page; only its size stays on screen, masked.
+        state.concealedBytes = messageBytes(text);
+        message.value = '';
         if (state === current()) {
           render();
           await preview.decode().catch(() => {});
@@ -466,22 +480,26 @@ form.addEventListener('submit', async (event) => {
   }
 });
 
-async function copyValue(value, button, field) {
+// Copies a value to the clipboard. A secret (the recovery key) is never revealed or
+// selected when the clipboard is unavailable; the person is told instead.
+async function copyValue(value, button, field, secret = false) {
   const state = current();
   try {
     await navigator.clipboard.writeText(value);
     if (state === current()) liveStatus.textContent = 'Copied to clipboard.';
-    const original = button.id === 'copy-key' ? 'Copy key' : 'Copy message';
+    button.dataset.label ??= button.textContent;
     window.clearTimeout(copyTimers.get(button));
     button.textContent = 'Copied';
     copyTimers.set(button, window.setTimeout(() => {
-      button.textContent = original;
+      button.textContent = button.dataset.label;
     }, 1600));
   } catch {
     if (state !== current()) return;
-    if (field === keyInput) {
-      state.showKey = true;
-      renderKey();
+    if (secret) {
+      state.keyNote = COPY_BLOCKED;
+      render();
+      liveStatus.textContent = COPY_BLOCKED;
+      return;
     }
     field.focus();
     field.select();
@@ -493,16 +511,18 @@ select('empty-choose').addEventListener('click', () => imageInput.click());
 select('download-png').addEventListener('click', () => {
   if (states.encode.result) states.encode.result.downloaded = true;
 });
-// A typed message is lost on navigation until its PNG has been downloaded.
+// Warn before leaving with a typed message that is not encoded yet, or an encoded PNG
+// that has not been downloaded.
 window.addEventListener('beforeunload', (event) => {
-  if (!message.value.length || states.encode.result?.downloaded) return;
+  const { result } = states.encode;
+  if (result ? result.downloaded : !message.value.length) return;
   event.preventDefault();
   event.returnValue = '';
 });
 
 select('copy-key').addEventListener('click', (event) => {
   const state = current();
-  if (state.result) void copyValue(state.result.key, event.currentTarget, keyInput);
+  if (state.result) void copyValue(state.result.key, event.currentTarget, keyInput, true);
 });
 select('copy-message').addEventListener('click', (event) => {
   const state = current();
@@ -557,7 +577,6 @@ select('try-decode').addEventListener('click', () => {
   discardResult(states.decode);
   clearError(states.decode);
   states.decode.key = '';
-  states.decode.showKey = false;
   switchMode('decode');
   void setImage('decode', () => new File([encoded.blob], encoded.name, { type: 'image/png' }));
   keyInput.focus();

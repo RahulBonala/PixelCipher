@@ -51,11 +51,11 @@ Two weights: 400 and 600. Sentence case everywhere. Article lines run to at most
 ## Components
 
 - Buttons: one filled ink button per state. **Encode message** is filled until the PNG exists, then **Download PNG** takes over and Encode becomes outlined. Secondary buttons are outlined in `--field`. Text buttons use the accent and extend their tap area to 44 px.
-- Fields: visible labels, no placeholders, and the step number on the row outside the label. A field is checked when the person leaves it, never while they type. The error appears directly under that field, and typing clears it.
+- Fields: visible labels, no placeholders, and the step number on the row outside the label. A field is checked when the person leaves it, never while they type. The error appears directly under that field, and typing clears it. The recovery key field is always masked and has no reveal control; its only action is **Copy**. After encoding, the message is erased and a masked view with **Write a new message** takes its place.
 - Mode tabs: a segmented control. The selected tab gets a surface fill and a `--field` border.
 - Image frame: matches the picture's proportions and shows the image at full quality. Encoding changes only the lowest bit of each colour value, so the encoded PNG looks the same as the original. A label in the corner says Original or Encoded PNG (hidden on phones, where it would cover the small preview).
 - Empty state: a heading, one sentence and a **Choose image** or **Choose PNG** button.
-- Results: a band at the top of the image area, so the outcome is in view the moment the work finishes, with no scrolling at 1280 × 720 and up, 390 × 844 and 375 × 812. Encode shows a check mark, **Message encoded**, one line of guidance, **Open in Decode**, **Download PNG** and **Copy key**. Decode shows **Message recovered**, **Copy message** and the recovered text.
+- Results: the Encode result is a band at the top of the image area, in view the moment encoding finishes, with no scrolling at 1280 × 720 and up, 390 × 844 and 375 × 812. It shows a check mark, **Message encoded**, one line of guidance, **Open in Decode**, **Download PNG** and **Copy key**. The Decode result sits in the panel directly below **Decode message**: **Message recovered**, **Copy message** and the recovered text.
 
 ## Logo
 

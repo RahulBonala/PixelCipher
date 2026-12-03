@@ -9,9 +9,9 @@ PixelCipher hides an encrypted UTF-8 message in a cover image and exports it as 
 Use Node.js 22 or newer. Run `npm start` and visit [localhost:4173](http://localhost:4173). Localhost and HTTPS provide the secure context required by Web Crypto.
 
 1. Choose **Encode**. Use the sample or add a PNG, JPEG, or WebP.
-2. Enter a message. Generate a recovery key or enter your own phrase with at least 16 characters. Save the exact key separately.
-3. Select **Encode message**. PixelCipher embeds the encrypted message, and **Message encoded** appears above the image with **Download PNG** and **Copy key**, so nothing needs scrolling. Preserve the file’s pixels when transferring it.
-4. In **Decode**, open the downloaded PNG, enter the same recovery key (type it, paste it, or select **Paste key**), and select **Decode message**. The recovered message appears above the image.
+2. Enter a message. Generate a recovery key or enter your own phrase with at least 16 characters. The key always stays masked; select **Copy** to save it somewhere separate.
+3. Select **Encode message**. PixelCipher embeds the encrypted message, and **Message encoded** appears above the image with **Download PNG** and **Copy key**, so nothing needs scrolling. The message you typed is erased from the page and shown only as dots. Preserve the file’s pixels when transferring it.
+4. In **Decode**, open the downloaded PNG, enter the same recovery key (type it, paste it, or select **Paste key**), and select **Decode message**. The key stays masked, and the recovered message appears below **Decode message**.
 
 The encode form accepts cover files up to 16 MB. The decode form accepts PNGs up to 52 MB so it can also read larger lossless exports. Both modes limit images to 4,096 pixels per side and 12 megapixels. Animated covers use their first frame. Opaque pixels determine capacity. Export re-renders the image as PNG, so source metadata and animation are stripped.
 

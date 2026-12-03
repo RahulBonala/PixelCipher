@@ -44,6 +44,17 @@ Not applicable: surfaces and transitions (there are no dialogs or drawers), and 
 | Depixelate on decode and fill the message box | The decode animation now ends on the sharp image itself, not a softened copy, and the recovered text fills the box in the band. |
 | Make the screen, logo, tab icon and Vercel icon match | The tab icon was still the mint mark from the first design. One `mark.svg` now drives the header logo, the tab icon, the home-screen icon and `favicon.ico`. A test checks that both pages use it. |
 
+## Fourth round (privacy)
+
+| Request | Change |
+|---|---|
+| Show the recovered message below Decode message, as before | Moved back into the panel under the button; the Encode result stays above the image. |
+| Never show the recovery key | Always masked, no reveal (eye) control in Encode or Decode, Generate key and Paste key keep it masked, and Copy is the only way out. A blocked clipboard no longer selects the key on screen. |
+| Hide the message after encoding | The text is erased from the page and replaced with dots and Write a new message. |
+| Keep the key and message out of the network tab | Nothing is sent after the page loads. A browser test records every request in both sessions and fails if the key or message appears in any URL, header, or body. |
+
+Any uploaded image works, not only the sample. Twelve kinds of image went through the real interface in Chromium, Firefox and WebKit (36 runs): a phone portrait JPEG, a JPEG with an EXIF rotation tag, a 4000 × 3000 photo at the 12-megapixel limit, a 4096 × 1024 panorama, a 2048 × 2048 PNG, a PNG with transparent and half-transparent areas, WebP, grayscale, palette, 16-bit and CMYK images, and a 64 × 64 PNG. Every run encoded, downloaded and decoded in a fresh session to the exact message, the download matched the upload pixel for pixel except the lowest bit with alpha unchanged, and the image frame matched the picture's proportions. Images over the limits (5000 px wide, over 16 MB, or not an image) are refused with a message that says what to choose, and the previous image stays loaded.
+
 ## Evidence from the final pass
 
 - Unit tests: 10 passed. Browser suite: 16 passed in Chromium 149, Firefox 151 and WebKit 26.5 (layout from 320 to 1440 px, keyboard order, offline encode and decode, axe).

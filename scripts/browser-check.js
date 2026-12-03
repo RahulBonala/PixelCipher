@@ -183,6 +183,16 @@ const settleClip = (page, index, outcome, value) => page.evaluate(([i, how, v]) 
   else window.__clip[i].reject(new DOMException('Denied', 'NotAllowedError'));
 }, [index, outcome, value]);
 
+// Records the URL, headers and body of every request so a test can prove that no
+// secret ever leaves the page.
+function recordTraffic(context) {
+  const traffic = [];
+  context.on('request', (request) => {
+    traffic.push([request.url(), JSON.stringify(request.headers()), request.postData() ?? ''].join('\n'));
+  });
+  return traffic;
+}
+
 function trackRequests(context, errors) {
   const requests = [];
   context.on('request', (request) => {
@@ -262,14 +272,15 @@ try {
         // Keyboard order follows the visual order of the workspace.
         await page.locator('body').focus();
         const order = [];
-        for (let i = 0; i < 11; i++) {
+        const expected = ['skip-link', 'wordmark', 'Workspace', 'How it works', 'tab-encode', 'drop-zone', 'message', 'generate-key', 'recovery-key', 'run-action'];
+        const links = ['skip-link', 'wordmark', 'Workspace', 'How it works'];
+        const controls = expected.filter((id) => !links.includes(id));
+        for (let i = 0; i < expected.length; i++) {
           await page.keyboard.press('Tab');
           order.push(await page.evaluate(() => document.activeElement.id || document.activeElement.className || document.activeElement.textContent.trim()));
         }
-        const expected = ['skip-link', 'wordmark', 'Workspace', 'How it works', 'tab-encode', 'drop-zone', 'message', 'generate-key', 'recovery-key', 'toggle-key', 'run-action'];
-        const links = ['skip-link', 'wordmark', 'Workspace', 'How it works'];
         if (name !== 'webkit') assert.deepEqual(order, expected, 'Tab order');
-        else assert.deepEqual(order.filter((id) => !links.includes(id)).slice(0, 7), expected.filter((id) => !links.includes(id)), 'Tab order (WebKit skips links by default)');
+        else assert.deepEqual(order.filter((id) => !links.includes(id)).slice(0, controls.length), controls, 'Tab order (WebKit skips links by default)');
 
         await page.getByRole('tab', { name: 'Encode' }).focus();
         await page.keyboard.press('ArrowRight');
@@ -314,10 +325,10 @@ try {
         await page.getByRole('button', { name: 'Generate key' }).click();
         const generated = await key.inputValue();
         assert.match(generated, /^[A-Za-z0-9_-]{32}$/);
-        await page.getByRole('button', { name: 'Hide key' }).click();
-        assert.equal(await key.getAttribute('type'), 'password');
-        await page.getByRole('button', { name: 'Show key' }).click();
-        assert.equal(await key.getAttribute('type'), 'text');
+        // The key is never shown: the field stays masked and there is no reveal control.
+        assert.equal(await key.getAttribute('type'), 'password', 'Generated key stays masked');
+        assert.equal(await page.getByRole('button', { name: /show key|hide key|reveal/i }).count(), 0, 'No reveal control');
+        assert.ok(await page.getByRole('button', { name: 'Copy recovery key' }).isVisible(), 'Copy is the only key action');
 
         if (name === 'chromium') {
           await context.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -333,9 +344,12 @@ try {
           assert.equal(await page.evaluate(() => navigator.clipboard.readText()), generated);
           await page.waitForFunction(() => document.querySelector('#copy-key').textContent === 'Copy key');
         } else {
+          // Without clipboard access the key is never revealed or selected; the person is told.
           await page.locator('#copy-key').click();
           await page.waitForFunction(() => document.querySelector('#copy-key').textContent === 'Copied' ||
-            (document.activeElement.id === 'recovery-key' && document.activeElement.selectionEnd === 32));
+            /key was not copied/.test(document.querySelector('#key-help').textContent));
+          assert.equal(await key.getAttribute('type'), 'password');
+          assert.notEqual(await page.evaluate(() => document.activeElement.id), 'recovery-key');
         }
 
         await page.getByRole('button', { name: 'Open in Decode' }).click();
@@ -414,6 +428,7 @@ try {
       const context = await browser.newContext({ acceptDownloads: true });
       await context.addInitScript(watchEffects);
       const requests = trackRequests(context, failures);
+      const traffic = recordTraffic(context);
       try {
         const page = await openPage(context);
         page.on('pageerror', (error) => failures.push(error.message));
@@ -442,6 +457,15 @@ try {
         }));
         assert.ok(band.above, 'Encode result sits above the image');
         assert.ok(band.bottom <= 720, `Encode result is in view at 1280 × 720 (ends at ${band.bottom}px)`);
+        // After encoding, the message is erased from the page and only a masked view remains.
+        assert.ok(await page.locator('#message').isHidden(), 'Typed message is no longer shown');
+        assert.equal(await page.locator('#message').inputValue(), '', 'Typed message is erased from the page');
+        assert.ok(await page.locator('#message-mask').isVisible());
+        assert.doesNotMatch(await page.locator('#message-field').innerText(), /hello/, 'No trace of the message on screen');
+        assert.equal(await page.getByLabel('Recovery key', { exact: true }).getAttribute('type'), 'password', 'Key stays masked after encoding');
+        assert.equal(await page.evaluate(() => document.body.innerText.includes(document.querySelector('#recovery-key').value)), false, 'Key text appears nowhere on screen');
+        await page.getByRole('button', { name: 'Encode message' }).click();
+        await status(page, '#form-error', 'already encoded');
         const png = await savePng(page, `${name}-hello`);
         const look = await fidelity(page, png, await readFile(sampleFile));
         assert.deepEqual(look.size, [1536, 1024], 'Export keeps the cover dimensions');
@@ -450,6 +474,8 @@ try {
         assert.ok(look.worst <= 1, `Export keeps every pixel of the cover except the lowest bit (max difference ${look.worst})`);
 
         // Changing modes mid-animation cancels the overlay; the encode still finishes.
+        await page.getByRole('button', { name: 'Write a new message' }).click();
+        assert.equal(await page.evaluate(() => document.activeElement.id), 'message');
         await page.getByLabel('Secret message').fill('hello');
         await page.getByRole('button', { name: 'Encode message' }).click();
         await page.waitForFunction(() => document.querySelector('.fx-layer'));
@@ -465,6 +491,7 @@ try {
         const fresh = await browser.newContext();
         await fresh.addInitScript(watchEffects);
         const freshRequests = trackRequests(fresh, failures);
+        const freshTraffic = recordTraffic(fresh);
         try {
           const page2 = await openPage(fresh);
           page2.on('pageerror', (error) => failures.push(error.message));
@@ -528,6 +555,14 @@ try {
           await decode(page2, filePayload('legacy-v1-short-key.png', await fixture('legacy-v1-short-key.png')), 'short-k3y');
           await status(page2, '#decode-result', 'Message recovered');
           assert.equal(await page2.getByRole('textbox', { name: 'Message recovered' }).inputValue(), 'short legacy key');
+
+          // Nothing secret ever reaches the network: no request in either session carries
+          // the key or the message in its URL, headers or body.
+          const everything = [...traffic, ...freshTraffic];
+          assert.ok(everything.length > 0, 'Page loads were recorded');
+          for (const secret of [key, 'hello', wrongKey]) {
+            assert.equal(everything.filter((entry) => entry.includes(secret)).length, 0, `No request contains ${secret === key ? 'the recovery key' : JSON.stringify(secret)}`);
+          }
           assert.equal(freshRequests.length, freshBefore, 'Decoding made zero HTTP requests');
         } finally {
           await fresh.close();
