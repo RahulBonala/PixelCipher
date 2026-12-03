@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Hide an encrypted message inside an image and reveal it with a separate recovery key.">
+  <meta name="theme-color" content="#101513">
+  <title>PixelCipher · Image Steganography</title>
+  <link rel="icon" href="./assets/mark.png" type="image/png">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#workspace">Skip to workspace</a>
+  <header class="site-header">
+    <div class="shell topbar">
+      <a class="wordmark" href="./" aria-label="PixelCipher home">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        PixelCipher
+      </a>
+      <div class="header-actions">
+        <span class="local-status"><i aria-hidden="true"></i> Local processing</span>
+        <button type="button" id="open-guide" class="quiet-button"><span class="icon icon-help" aria-hidden="true">?</span> How it works</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section class="hero" aria-labelledby="page-heading">
+      <div class="hero-copy">
+        <p class="eyebrow"><span class="eyebrow-mark" aria-hidden="true"></span> Image steganography</p>
+        <h1 id="page-heading">Hide text in images. <em>Unlock with a key.</em></h1>
+      </div>
+      <figure class="bit-figure" role="img" aria-label="Least significant bit example. The last bit of binary 10110100 changes from zero to one.">
+        <figcaption>Least significant bit</figcaption>
+        <div class="bit-equation" aria-hidden="true">
+          <span>1011010<b class="bit-before">0</b></span>
+          <span class="bit-arrow">→</span>
+          <span>1011010<b class="bit-after">1</b></span>
+        </div>
+      </figure>
+    </section>
+
+    <section class="workspace" id="workspace" aria-label="Steganography workspace" tabindex="-1">
+      <div class="mode-bar">
+        <div class="mode-switch" role="tablist" aria-label="Mode">
+          <button type="button" id="tab-encode" role="tab" aria-selected="true" aria-controls="work-panel"><span class="icon icon-lock" aria-hidden="true"></span> Encode</button>
+          <button type="button" id="tab-decode" role="tab" aria-selected="false" aria-controls="work-panel" tabindex="-1"><span class="icon icon-unlock" aria-hidden="true"></span> Decode</button>
+        </div>
+        <p class="mode-caption"><span class="icon icon-shield" aria-hidden="true"></span> AES-256-GCM encryption</p>
+      </div>
+
+      <div class="work-grid" id="work-panel" role="tabpanel" aria-labelledby="tab-encode">
+        <section class="card form-card" aria-labelledby="form-title">
+          <div class="card-heading">
+            <h2 id="form-title">Encode a message</h2>
+            <p id="form-description">Choose an image and enter the message you want to hide.</p>
+          </div>
+
+          <form id="work-form" novalidate autocomplete="off">
+            <fieldset id="form-controls">
+              <legend class="visually-hidden">Image and recovery key</legend>
+              <div class="field">
+                <div class="field-heading">
+                  <span class="field-label" id="image-label">Cover image</span>
+                  <button type="button" id="use-sample" class="text-button" hidden>Use sample image</button>
+                </div>
+                <input type="file" id="image-input" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" hidden>
+                <button type="button" class="drop-zone" id="drop-zone" aria-labelledby="image-label drop-primary" aria-describedby="drop-secondary">
+                  <span class="upload-mark"><span class="icon icon-upload" aria-hidden="true"></span></span>
+                  <span class="upload-copy">
+                    <span id="drop-primary"><span id="drop-instruction">Drop an image or </span><strong id="browse-files">browse files</strong></span>
+                    <span id="drop-secondary">PNG, JPG, or WebP · Up to 16 MB</span>
+                  </span>
+                </button>
+              </div>
+
+              <div class="field" id="message-field">
+                <div class="field-heading">
+                  <label class="field-label" for="message">Secret message</label>
+                  <span class="byte-count" id="byte-count">0 bytes</span>
+                </div>
+                <textarea id="message" rows="3" placeholder="Type the message you want to hide…" spellcheck="false" aria-describedby="byte-count"></textarea>
+              </div>
+
+              <div class="field">
+                <div class="field-heading">
+                  <label class="field-label" for="recovery-key">Recovery key</label>
+                  <button type="button" id="generate-key" class="text-button"><span class="icon icon-spark" aria-hidden="true">✦</span> Generate key</button>
+                </div>
+                <div class="key-field">
+                  <span class="icon icon-key" aria-hidden="true"></span>
+                  <input id="recovery-key" type="password" maxlength="512" placeholder="Enter a key or generate one" aria-describedby="key-help" spellcheck="false" autocapitalize="none">
+                  <button class="icon-button" type="button" id="toggle-key" aria-label="Show key" aria-controls="recovery-key"><span class="icon icon-eye" aria-hidden="true"></span></button>
+                </div>
+                <p class="field-help" id="key-help">Use 16+ characters or generate a key. Save it separately from the PNG.</p>
+              </div>
+              <button class="primary-button" type="submit" id="run-action">
+                <span class="icon icon-lock" id="action-icon" aria-hidden="true"></span>
+                <span id="action-label">Encode message</span>
+                <span class="action-arrow" aria-hidden="true">→</span>
+              </button>
+              <p id="form-error" class="notice error" role="alert" hidden></p>
+            </fieldset>
+          </form>
+        </section>
+
+        <section class="card preview-card" aria-labelledby="preview-title">
+          <div class="card-heading preview-heading">
+            <div>
+              <h2 id="preview-title">Image preview</h2>
+              <p id="preview-description">This is the image you’ll use to carry your message.</p>
+            </div>
+            <span class="preview-mark" aria-hidden="true"><span class="icon icon-image"></span></span>
+          </div>
+          <figure class="image-stage">
+            <div class="image-window" id="image-window">
+              <img id="preview-image" src="./assets/atlantic-light.jpg" alt="A lighthouse on a rocky Atlantic coast at dusk">
+              <span id="preview-badge" class="preview-badge"><i aria-hidden="true"></i><span id="badge-label">Sample image</span></span>
+              <div id="empty-preview" class="empty-preview" hidden><span class="preview-mark" aria-hidden="true"><span class="icon icon-image"></span></span><span>No image selected</span></div>
+            </div>
+            <figcaption id="preview-file" class="preview-file">
+              <div class="file-name">
+                <span class="file-mark" aria-hidden="true"><span class="icon icon-image"></span></span>
+                <div><span id="file-name">atlantic-light.jpg</span><span id="file-info">1536 × 1024 px · JPEG</span></div>
+              </div>
+              <div class="capacity" id="capacity">
+                <span id="capacity-value">—</span>
+                <span>Message capacity</span>
+              </div>
+            </figcaption>
+          </figure>
+
+          <div class="preview-note" id="preview-note">
+            <span class="icon icon-info" aria-hidden="true">i</span>
+            <p id="preview-note-text">Keep the exported PNG intact. Resizing or compressing it can destroy the hidden message.</p>
+          </div>
+
+          <section class="result" id="encode-result" aria-labelledby="encoded-title" hidden>
+            <h3 id="encoded-title" tabindex="-1">Message encoded</h3>
+            <p>Download your PNG and copy the recovery key before sharing.</p>
+            <div class="result-actions">
+              <a id="download-png" class="primary-button" download><span class="icon icon-download" aria-hidden="true"></span> Download PNG</a>
+              <button id="copy-key" class="secondary-button" type="button">Copy key</button>
+              <button id="try-decode" class="text-button" type="button">Open in Decode <span aria-hidden="true">↗</span></button>
+            </div>
+          </section>
+
+          <section class="result" id="decode-result" aria-labelledby="decoded-title" hidden>
+            <h3 id="decoded-title" tabindex="-1">Message recovered</h3>
+            <label class="visually-hidden" for="decoded-message">Recovered message</label>
+            <textarea id="decoded-message" readonly rows="4"></textarea>
+            <button id="copy-message" class="secondary-button" type="button">Copy message</button>
+          </section>
+          <p class="visually-hidden" id="live-status" role="status" aria-live="polite"></p>
+        </section>
+      </div>
+    </section>
+
+    <footer class="page-footer">
+      <span><span class="icon icon-shield" aria-hidden="true"></span> Images, messages, and keys stay in your browser.</span>
+      <span class="footer-method">LSB encoding <i></i> SHA-256 key derivation</span>
+    </footer>
+  </main>
+
+  <dialog id="guide" aria-labelledby="guide-title">
+    <div class="dialog-heading">
+      <h2 id="guide-title">How PixelCipher works</h2>
+      <button type="button" id="close-guide" class="icon-button" aria-label="Close guide"><span class="icon icon-close" aria-hidden="true"></span></button>
+    </div>
+    <dl>
+      <dt>Choose a cover image</dt>
+      <dd>Use the sample or choose a PNG, JPEG, or WebP up to 16 MB, 4,096 pixels per side, and 12 megapixels. PixelCipher uses the first frame of an animated image.</dd>
+      <dt>Encode and save the key</dt>
+      <dd>PixelCipher derives an encryption key with PBKDF2 and SHA-256, then uses AES-256-GCM to encrypt your text. It writes the encrypted bytes into the least significant bits of opaque pixels.</dd>
+      <dt>Recover the message</dt>
+      <dd>Open the exported PNG in Decode and enter the original recovery key. Send the PNG as a file to preserve its pixels and share the key separately.</dd>
+    </dl>
+  </dialog>
+</body>
+</html>
