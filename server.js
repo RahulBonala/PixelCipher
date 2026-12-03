@@ -10,6 +10,8 @@ const types = new Map([
   ['.js', 'text/javascript; charset=utf-8'],
   ['.jpg', 'image/jpeg'],
   ['.png', 'image/png'],
+  ['.svg', 'image/svg+xml'],
+  ['.ico', 'image/x-icon'],
   ['.woff2', 'font/woff2'],
   ['.txt', 'text/plain; charset=utf-8'],
 ]);

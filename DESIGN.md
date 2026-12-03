@@ -53,13 +53,17 @@ Two weights: 400 and 600. Sentence case everywhere. Article lines run to at most
 - Buttons: one filled ink button per state. **Encode message** is filled until the PNG exists, then **Download PNG** takes over and Encode becomes outlined. Secondary buttons are outlined in `--field`. Text buttons use the accent and extend their tap area to 44 px.
 - Fields: visible labels, no placeholders, and the step number on the row outside the label. A field is checked when the person leaves it, never while they type. The error appears directly under that field, and typing clears it.
 - Mode tabs: a segmented control. The selected tab gets a surface fill and a `--field` border.
-- Image frame: matches the picture's proportions. A label in the corner says Original or Encoded PNG.
+- Image frame: matches the picture's proportions and shows the image at full quality. Encoding changes only the lowest bit of each colour value, so the encoded PNG looks the same as the original. A label in the corner says Original or Encoded PNG (hidden on phones, where it would cover the small preview).
 - Empty state: a heading, one sentence and a **Choose image** or **Choose PNG** button.
-- Results: a check mark, a heading, one line and the actions.
+- Results: a band at the top of the image area, so the outcome is in view the moment the work finishes, with no scrolling at 1280 × 720 and up, 390 × 844 and 375 × 812. Encode shows a check mark, **Message encoded**, one line of guidance, **Open in Decode**, **Download PNG** and **Copy key**. Decode shows **Message recovered**, **Copy message** and the recovered text.
+
+## Logo
+
+One file, `public/assets/mark.svg`: a dark rounded tile (`#1a1a1a`) holding a 2 × 2 grid of squares, three light (`#ededed`) and the bottom-right one in the dark-mode accent (`#8ea4ff`). The tile keeps it visible on light and dark tab bars alike. The header shows that same file, and the PNG sizes (`mark.png` 32 px, `mark-180.png` for home screens, `favicon.ico` 16 to 48 px) are rendered from it, so the header, browser tab, home screen and Vercel dashboard all match. Change the SVG and re-render the PNGs together, never one alone.
 
 ## Documented exceptions
 
-- The encode, decode and first-load animations are drawn on canvas over the image and run on their own timings (up to about a second), because they show work that is really happening. CSS on the page itself animates only colour, border, shadow and the meter's transform.
+- The encode, decode and first-load animations are drawn on canvas over the image and run on their own timings (up to about a second), because they show work that is really happening. Decode ends by depixelating into the sharp image itself. CSS on the page itself animates only colour, border, shadow and the meter's transform.
 - Optical offsets off the 4 px grid: a -10 px block margin that extends text buttons to a 44 px tap area without moving the layout, a 1 px inset that keeps the meter inside the field border, 1 to 2 px hairline gutters in the bit example and byte map, and the drawn geometry of the eye icon and check mark.
 - The typed message is not saved between visits: storing secrets in the browser would defeat the product. Leaving the page with an unsaved message shows the browser's leave warning instead.
 - The two swatches on How it works use the literal colours red 180 and red 181, because the text describes those values.

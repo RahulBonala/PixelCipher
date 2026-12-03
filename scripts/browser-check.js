@@ -10,8 +10,8 @@ import { chromium, firefox, webkit } from 'playwright';
 
 const config = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8'));
 const expectedPaths = new Set([
-  '/', '/how-it-works', '/app.js', '/steganography.js', '/images.js', '/pixelate.js', '/effects.js', '/requests.js',
-  '/styles.css', '/assets/mark.png', '/assets/atlantic-light.jpg', '/assets/atkinson-next.woff2',
+  '/', '/how-it-works', '/app.js', '/steganography.js', '/images.js', '/effects.js', '/requests.js',
+  '/styles.css', '/assets/mark.svg', '/assets/mark.png', '/assets/mark-180.png', '/favicon.ico', '/assets/atlantic-light.jpg', '/assets/atkinson-next.woff2',
   '/assets/atkinson-next-ext.woff2', '/assets/atkinson-mono.woff2',
 ]);
 const checks = { chromium, firefox, webkit };
@@ -65,32 +65,22 @@ const watchEffects = () => {
   });
 };
 
-// Checks that a downloaded PNG has the expected size and is pixelated: every
-// visible pixel in a tile matches the tile's first pixel except for the LSB.
-async function pixelation(page, bytes, tile) {
-  return page.evaluate(async ({ bytes, tile }) => {
-    const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: 'image/png' }));
-    const canvas = document.createElement('canvas');
-    canvas.width = bitmap.width;
-    canvas.height = bitmap.height;
-    const context = canvas.getContext('2d', { willReadFrequently: true });
-    context.drawImage(bitmap, 0, 0);
-    const { data, width, height } = context.getImageData(0, 0, canvas.width, canvas.height);
+// Checks that a downloaded PNG is the cover itself: decoded with the app's own reader,
+// every pixel keeps its alpha and differs from the cover by at most the lowest bit
+// in each colour channel. Any blur, pixelation, or recompression would fail this.
+async function fidelity(page, pngBytes, coverBytes) {
+  return page.evaluate(async ({ png, cover }) => {
+    const { readImage } = await import('/images.js');
+    const original = await readImage(new File([new Uint8Array(cover)], 'cover.jpg', { type: 'image/jpeg' }), 'encode', false);
+    const encoded = await readImage(new File([new Uint8Array(png)], 'encoded.png', { type: 'image/png' }), 'decode', false);
     let worst = 0;
-    for (let ty = 0; ty < height; ty += tile) {
-      for (let tx = 0; tx < width; tx += tile) {
-        const first = (ty * width + tx) * 4;
-        for (let y = ty; y < Math.min(ty + tile, height); y++) {
-          for (let x = tx; x < Math.min(tx + tile, width); x++) {
-            const i = (y * width + x) * 4;
-            if (data[i + 3] !== 255) continue;
-            for (let c = 0; c < 3; c++) worst = Math.max(worst, Math.abs(data[i + c] - data[first + c]));
-          }
-        }
-      }
+    let alphaChanged = 0;
+    for (let i = 0; i < original.data.length; i += 4) {
+      if (original.data[i + 3] !== encoded.data[i + 3]) alphaChanged++;
+      for (let c = 0; c < 3; c++) worst = Math.max(worst, Math.abs(original.data[i + c] - encoded.data[i + c]));
     }
-    return { width, height, worst };
-  }, { bytes: Array.from(bytes), tile });
+    return { size: [encoded.width, encoded.height], coverSize: [original.width, original.height], worst, alphaChanged };
+  }, { png: Array.from(pngBytes), cover: Array.from(coverBytes) });
 }
 
 function filePayload(name, buffer, mimeType = 'image/png') {
@@ -228,6 +218,17 @@ try {
     const legacy = await fetch(new URL('/how-it-works.html', origin), { redirect: 'manual' });
     assert.equal(legacy.status, 308);
     assert.equal(legacy.headers.get('location'), '/how-it-works');
+    // One logo everywhere: the tab icon and the header mark are the same file.
+    for (const path of ['/', '/how-it-works']) {
+      const html = await (await fetch(new URL(path, origin))).text();
+      assert.match(html, /<link rel="icon" href="\/assets\/mark\.svg" type="image\/svg\+xml">/, `${path} tab icon`);
+      assert.match(html, /<img class="mark" src="\/assets\/mark\.svg" alt="" width="24" height="24">/, `${path} header mark`);
+    }
+    for (const [path, type] of [['/assets/mark.svg', 'image/svg+xml'], ['/assets/mark.png', 'image/png'], ['/assets/mark-180.png', 'image/png'], ['/favicon.ico', 'image/x-icon']]) {
+      const icon = await fetch(new URL(path, origin));
+      assert.equal(icon.status, 200, path);
+      assert.equal(icon.headers.get('content-type'), type, path);
+    }
     const response = await fetch(origin, { method: 'HEAD' });
     assert.equal(response.status, 200);
     for (const { key, value } of config.headers[0].headers) assert.equal(response.headers.get(key), value);
@@ -406,7 +407,7 @@ try {
       }
     });
 
-    await test(`${name}: "hello" animation flow, pixelated export, paste fallback, legacy PNGs`, async () => {
+    await test(`${name}: "hello" animation flow, lossless export, paste fallback, legacy PNGs`, async () => {
       const browser = await engine.launch();
       const failures = [];
       const metrics = {};
@@ -434,10 +435,19 @@ try {
         await assertFits(page, { width: 1440, height: 900 }, '#encode-result');
         await assertFits(page, { width: 390, height: 844 }, '#encode-result');
         await page.setViewportSize({ width: 1280, height: 720 });
+        // The result appears above the image, in view without scrolling.
+        const band = await page.evaluate(() => ({
+          above: document.querySelector('#encode-result').getBoundingClientRect().bottom <= document.querySelector('#preview-image').getBoundingClientRect().top + 0.5,
+          bottom: document.querySelector('#encode-result').getBoundingClientRect().bottom + scrollY,
+        }));
+        assert.ok(band.above, 'Encode result sits above the image');
+        assert.ok(band.bottom <= 720, `Encode result is in view at 1280 × 720 (ends at ${band.bottom}px)`);
         const png = await savePng(page, `${name}-hello`);
-        const look = await pixelation(page, png, 16);
-        assert.deepEqual([look.width, look.height], [1536, 1024], 'Export keeps the cover dimensions');
-        assert.ok(look.worst <= 1, `Export is pixelated in 16 px tiles (max in-tile difference ${look.worst})`);
+        const look = await fidelity(page, png, await readFile(sampleFile));
+        assert.deepEqual(look.size, [1536, 1024], 'Export keeps the cover dimensions');
+        assert.deepEqual(look.size, look.coverSize);
+        assert.equal(look.alphaChanged, 0, 'Export keeps every alpha value');
+        assert.ok(look.worst <= 1, `Export keeps every pixel of the cover except the lowest bit (max difference ${look.worst})`);
 
         // Changing modes mid-animation cancels the overlay; the encode still finishes.
         await page.getByLabel('Secret message').fill('hello');

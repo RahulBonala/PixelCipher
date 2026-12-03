@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { embedMessage, extractMessage, messageCapacity, validDecodeKey } from '../public/steganography.js';
-import { pixelate, pixelateInSlices, tileSize } from '../public/pixelate.js';
 
 const utf8 = new TextEncoder();
 
@@ -67,39 +66,25 @@ test('decode stages run in order and stop where the work stops', async () => {
   assert.deepEqual(seen, ['read']);
 });
 
-test('pixelation flattens tiles, keeps alpha and capacity, and survives embedding', async () => {
-  assert.equal(tileSize(1536, 1024), 16);
-  assert.equal(tileSize(40, 40), 2);
-  assert.equal(tileSize(4096, 2928), 43);
+test('embedding keeps the cover: only the lowest bit of visible colour channels changes', async () => {
   const width = 37;
   const height = 21;
   const cover = opaque(width * height, 113);
   for (let i = 3; i < cover.length; i += 28) cover[i] = 0;
   for (let i = 7; i < cover.length; i += 44) cover[i] = 128;
-  const tile = 4;
-  const flat = pixelate(cover, width, height, tile);
-  assert.deepEqual(await pixelateInSlices(cover, width, height, tile, async () => {}), flat);
-  for (let i = 3; i < cover.length; i += 4) assert.equal(flat[i], cover[i], 'alpha preserved');
-  assert.equal(messageCapacity(flat), messageCapacity(cover));
-
-  const tileOf = (index) => {
-    const pixel = index / 4;
-    return `${Math.floor((pixel % width) / tile)},${Math.floor(Math.floor(pixel / width) / tile)}`;
-  };
-  const key = 'pixelation recovery phrase!';
-  const encoded = await embedMessage(flat, 'hello', key);
-  const colours = new Map();
-  for (let i = 0; i < encoded.length; i += 4) {
-    if (cover[i + 3] === 0) continue;
-    const reference = colours.get(tileOf(i)) ?? colours.set(tileOf(i), [...flat.subarray(i, i + 3)]).get(tileOf(i));
+  const key = 'lossless recovery phrase!';
+  const encoded = await embedMessage(cover, 'hello', key);
+  let changed = 0;
+  for (let i = 0; i < cover.length; i += 4) {
+    assert.equal(encoded[i + 3], cover[i + 3], 'alpha is unchanged');
     for (let c = 0; c < 3; c++) {
-      assert.equal(flat[i + c], reference[c], 'every visible pixel in a tile shares one colour');
-      assert.ok(Math.abs(encoded[i + c] - reference[c]) <= 1, 'embedding changes at most the LSB');
+      const difference = Math.abs(encoded[i + c] - cover[i + c]);
+      if (cover[i + 3] === 255) assert.ok(difference <= 1, 'an opaque channel changes by at most one');
+      else assert.equal(difference, 0, 'pixels that are not fully opaque are untouched');
+      if (difference) changed++;
     }
   }
+  assert.ok(changed > 0, 'the message was written');
+  assert.equal(messageCapacity(encoded), messageCapacity(cover));
   assert.equal(await extractMessage(encoded, key), 'hello');
-
-  const clear = new Uint8ClampedArray(16 * 4).fill(9);
-  for (let i = 3; i < clear.length; i += 4) clear[i] = 0;
-  assert.deepEqual(pixelate(clear, 4, 4, 2), clear, 'fully transparent tiles are untouched');
 });

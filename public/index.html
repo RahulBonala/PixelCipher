@@ -7,7 +7,9 @@
   <meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#262626" media="(prefers-color-scheme: dark)">
   <title>PixelCipher: hide a message in an image</title>
-  <link rel="icon" href="/assets/mark.png" type="image/png">
+  <link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
+  <link rel="icon" href="/assets/mark.png" type="image/png" sizes="32x32">
+  <link rel="apple-touch-icon" href="/assets/mark-180.png">
   <!-- Every font is fetched up front so encoding and decoding never trigger a request later. -->
   <link rel="preload" href="/assets/atkinson-next.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/assets/atkinson-next-ext.woff2" as="font" type="font/woff2" crossorigin>
@@ -20,7 +22,7 @@
   <header class="nav">
     <div class="nav-inner">
       <a class="wordmark" href="/" aria-label="PixelCipher home">
-        <span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <img class="mark" src="/assets/mark.svg" alt="" width="24" height="24">
         PixelCipher
       </a>
       <nav class="nav-links" aria-label="Site">
@@ -90,43 +92,51 @@
           </fieldset>
         </form>
 
-        <section class="result" id="encode-result" aria-labelledby="encoded-title" hidden>
+        <p class="visually-hidden" id="live-status" role="status" aria-live="polite"></p>
+      </div>
+    </div>
+
+    <div class="stage" id="stage">
+      <!-- Results sit above the image, in view as soon as the work finishes. -->
+      <section class="result" id="encode-result" aria-labelledby="encoded-title" hidden>
+        <div class="result-text">
           <div class="result-head">
             <h2 id="encoded-title" tabindex="-1">Message encoded</h2>
             <button id="try-decode" class="link-button" type="button">Open in Decode</button>
           </div>
           <p>Send the PNG as a file. Share the key separately.</p>
-          <div class="result-actions">
-            <a id="download-png" class="primary-button" download>Download PNG</a>
-            <button id="copy-key" class="secondary-button" type="button">Copy key</button>
-          </div>
-        </section>
-
-        <section class="result" id="decode-result" aria-labelledby="decoded-title" hidden>
-          <div class="result-head"><h2 id="decoded-title" tabindex="-1"><label for="decoded-message">Message recovered</label></h2></div>
-          <div class="reveal-field"><textarea id="decoded-message" readonly rows="3"></textarea></div>
-          <button id="copy-message" class="secondary-button" type="button">Copy message</button>
-        </section>
-        <p class="visually-hidden" id="live-status" role="status" aria-live="polite"></p>
-      </div>
-    </div>
-
-    <section class="stage" id="stage" aria-label="Image preview">
-      <div class="image-window" id="image-window">
-        <p class="stage-tag" id="stage-tag" hidden></p>
-        <img id="preview-image" src="/assets/atlantic-light.jpg" alt="A lighthouse on a rocky Atlantic coast at dusk">
-        <ol id="decode-stages" class="decode-stages" aria-label="Decoding progress" hidden>
-          <li data-stage="read">Read payload</li>
-          <li data-stage="derive">Derive key</li>
-          <li data-stage="decrypt">Verify and decrypt</li>
-        </ol>
-        <div id="empty-preview" class="empty-preview" hidden>
-          <h2 id="empty-title">No image yet</h2>
-          <p id="empty-text">Choose a photo to hide your message in.</p>
-          <button type="button" class="secondary-button" id="empty-choose">Choose image</button>
         </div>
-      </div>
-    </section>
+        <div class="result-actions">
+          <a id="download-png" class="primary-button" download>Download PNG</a>
+          <button id="copy-key" class="secondary-button" type="button">Copy key</button>
+        </div>
+      </section>
+
+      <section class="result" id="decode-result" aria-labelledby="decoded-title" hidden>
+        <div class="result-head">
+          <h2 id="decoded-title" tabindex="-1"><label for="decoded-message">Message recovered</label></h2>
+          <button id="copy-message" class="secondary-button" type="button">Copy message</button>
+        </div>
+        <div class="reveal-field"><textarea id="decoded-message" readonly rows="3"></textarea></div>
+      </section>
+
+      <section class="stage-view" aria-label="Image preview">
+        <div class="image-window" id="image-window">
+          <p class="stage-tag" id="stage-tag" hidden></p>
+          <img id="preview-image" src="/assets/atlantic-light.jpg" alt="A lighthouse on a rocky Atlantic coast at dusk">
+          <ol id="decode-stages" class="decode-stages" aria-label="Decoding progress" hidden>
+            <li data-stage="read">Read payload</li>
+            <li data-stage="derive">Derive key</li>
+            <li data-stage="decrypt">Verify and decrypt</li>
+          </ol>
+          <div id="empty-preview" class="empty-preview" hidden>
+            <h2 id="empty-title">No image yet</h2>
+            <p id="empty-text">Choose a photo to hide your message in.</p>
+            <button type="button" class="secondary-button" id="empty-choose">Choose image</button>
+          </div>
+        </div>
+      </section>
+    </div>
   </main>
 </body>
 </html>

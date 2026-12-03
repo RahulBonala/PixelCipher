@@ -35,6 +35,15 @@ Not applicable: surfaces and transitions (there are no dialogs or drawers), and 
 | Motion | Page-open animated `filter` for 760 ms; the meter animated `width`; 120 ms durations | Canvas reveal on the photo only; the meter scales; 150 ms token |
 | Loaders, empty states, errors, icon buttons | No 100 ms delay, an empty state without a heading or button, four errors without a next step, toggle without a tooltip | All added |
 
+## Third round (requested changes)
+
+| Request | Change |
+|---|---|
+| Keep the image quality when the message is added | The cover is no longer pixelated. Only the lowest bit of each colour value changes, so the encoded PNG looks the same as the original. A unit test and a browser test compare every pixel. |
+| Show the result where no scrolling is needed | The Encode and Decode results moved from the bottom of the panel to a band at the top of the image area. A browser test checks that the band sits above the image and is in view. |
+| Depixelate on decode and fill the message box | The decode animation now ends on the sharp image itself, not a softened copy, and the recovered text fills the box in the band. |
+| Make the screen, logo, tab icon and Vercel icon match | The tab icon was still the mint mark from the first design. One `mark.svg` now drives the header logo, the tab icon, the home-screen icon and `favicon.ico`. A test checks that both pages use it. |
+
 ## Evidence from the final pass
 
 - Unit tests: 10 passed. Browser suite: 16 passed in Chromium 149, Firefox 151 and WebKit 26.5 (layout from 320 to 1440 px, keyboard order, offline encode and decode, axe).

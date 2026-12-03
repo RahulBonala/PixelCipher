@@ -116,9 +116,7 @@ h1, h2, strong, th { font-weight: var(--fw-strong); }
 .nav { border-bottom: 1px solid var(--line); background: var(--panel); }
 .nav-inner { display: flex; align-items: center; gap: var(--s-6); height: var(--nav); padding: 0 var(--s-4) 0 var(--s-6); }
 .wordmark { display: flex; align-items: center; gap: var(--s-3); min-height: var(--hit); font-size: var(--fs-body); font-weight: var(--fw-strong); text-decoration: none; white-space: nowrap; }
-.mark { display: grid; grid-template: repeat(2, 8px) / repeat(2, 8px); gap: 2px; }
-.mark i { border-radius: 1px; background: var(--ink); }
-.mark i:nth-child(4) { background: var(--accent); }
+.mark { display: block; flex: none; width: 24px; height: 24px; }   /* /assets/mark.svg: the same file as the tab icon */
 .nav-links { display: flex; margin-left: auto; }
 .nav-links a { display: flex; align-items: center; min-height: var(--hit); padding: 0 var(--s-3); border-radius: var(--r); color: var(--muted); font-size: var(--fs-secondary); text-decoration: none; white-space: nowrap; }
 .nav-links a[aria-current='page'] { color: var(--text); font-weight: var(--fw-strong); }
@@ -183,7 +181,7 @@ textarea:focus, .key-field:focus-within { border-color: var(--accent); outline: 
 
 /* Buttons: one filled (ink) action per state; everything else is outlined or a text link. */
 .link-button { display: inline-flex; align-items: center; min-height: var(--hit); margin-block: -10px; padding: 0; border: 0; background: transparent; color: var(--accent); font-size: var(--fs-secondary); font-weight: var(--fw-strong); text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; }
-.primary-button, .secondary-button { display: inline-flex; align-items: center; justify-content: center; min-height: var(--control); padding: 0 var(--s-6); border-radius: var(--r); font-size: var(--fs-body); font-weight: var(--fw-strong); text-decoration: none; }
+.primary-button, .secondary-button { display: inline-flex; align-items: center; justify-content: center; min-height: var(--control); padding: 0 var(--s-6); border-radius: var(--r); font-size: var(--fs-body); font-weight: var(--fw-strong); text-decoration: none; white-space: nowrap; }
 .primary-button { border: 1px solid var(--ink); background: var(--ink); color: var(--ink-text); }
 .primary-button:disabled { opacity: 0.7; }
 #run-action { width: 100%; }
@@ -203,20 +201,22 @@ fieldset:disabled .field { opacity: 0.55; }
   [data-done='true'] #run-action:hover { border-color: var(--text); background: var(--surface); }
 }
 
-.result { display: grid; gap: var(--s-3); padding-top: var(--s-6); border-top: 1px solid var(--line); }
-.result-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
-.result h2 { display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-body); }
+/* Result band: the top of the image area, in view the moment encoding or decoding finishes. */
+.result { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-4) var(--s-6); padding: var(--s-4) var(--s-8); border-bottom: 1px solid var(--line); background: var(--panel); }
+.result-text { display: grid; gap: var(--s-1); }
+.result-head { display: flex; flex: 1 1 100%; align-items: center; justify-content: space-between; gap: var(--s-6); }
+.result h2 { display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-body); white-space: nowrap; }
 .result h2::before { width: 10px; height: 6px; margin: -4px 2px 0; border-bottom: 2px solid var(--accent); border-left: 2px solid var(--accent); transform: rotate(-45deg); content: ''; }
 .result h2:focus { outline: none; }
 .result p { color: var(--muted); font-size: var(--fs-secondary); }
-.result-actions { display: grid; grid-template-columns: 1fr auto; gap: var(--s-2); }
-.reveal-field { position: relative; }
+.result-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.reveal-field { position: relative; flex: 1 1 100%; }
 .reveal-field textarea { height: 96px; min-height: 72px; }
-#decode-result .secondary-button { justify-self: start; }
 
 /* Image canvas. The frame takes the picture's proportions, so the label, edge, shadow and
    transparency checkerboard sit on the image itself. */
-.stage { position: relative; min-width: 0; min-height: 420px; overflow: hidden; container-type: size; background: var(--canvas); }
+.stage { display: flex; flex-direction: column; min-width: 0; min-height: 420px; overflow: hidden; background: var(--canvas); }
+.stage-view { position: relative; flex: 1; min-height: 0; container-type: size; }
 .stage.dragging { box-shadow: inset 0 0 0 2px var(--accent); }
 .image-window {
   --gutter: var(--s-16);
@@ -291,9 +291,16 @@ fieldset:disabled .field { opacity: 0.55; }
   .wordmark { gap: var(--s-2); }
   .nav-links a { padding: 0 var(--s-1); }
   .workspace { display: flex; flex-direction: column; min-height: calc(100dvh - var(--nav) - 1px); }
-  .stage { order: -1; height: 144px; min-height: 0; }
+  .stage { order: -1; min-height: 0; }
+  .stage-view { flex: none; height: 144px; }
+  .stage:has(> .result:not([hidden])) .stage-view { height: 112px; }
+  .result { gap: var(--s-2); padding: var(--s-2) var(--s-4) var(--s-3); }
+  .result-text { flex: 1 1 100%; }
+  .result-actions { display: grid; flex: 1 1 100%; grid-template-columns: 1fr auto; }
+  .result-head { gap: var(--s-3); }
+  .result .secondary-button { padding: 0 var(--s-4); }
   .image-window { --gutter: var(--s-6); }
-  .stage-tag { top: var(--s-1); left: var(--s-1); }
+  .stage-tag { display: none; }   /* covers most of a phone-sized preview; the result band says the same */
   .controls { flex: 1; gap: var(--s-4); padding: var(--s-4); border-right: 0; border-top: 1px solid var(--line); }
   .panel, fieldset { gap: var(--s-4); }
   /* The mode tabs say what the panel does; the heading stays for assistive tech. */
@@ -301,7 +308,6 @@ fieldset:disabled .field { opacity: 0.55; }
   .panel-intro { margin-top: 0; }
   .field { gap: var(--s-1); }
   #message, .reveal-field textarea { height: 64px; min-height: 64px; }
-  .result { gap: var(--s-2); padding-top: var(--s-4); }
   .doc { padding-top: var(--s-8); }
   .doc .lede { font-size: var(--fs-body); }
   .doc h2 { margin-top: var(--s-8); }

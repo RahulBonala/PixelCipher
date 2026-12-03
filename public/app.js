@@ -3,9 +3,8 @@ import {
   SteganographyError, validDecodeKey, validRecoveryKey,
 } from './steganography.js';
 import { encodedFilename, MAX_IMAGE_PIXELS, readImage, writePng } from './images.js';
-import { pixelateInSlices, tileSize } from './pixelate.js';
 import {
-  cancelEffects, decodeEffect, encodeEffect, prefersReducedMotion, revealImage, revealText, wait, yieldTask, yieldToPaint,
+  cancelEffects, decodeEffect, encodeEffect, prefersReducedMotion, revealImage, revealText, tileSize, wait, yieldToPaint,
 } from './effects.js';
 import { createLatestGate } from './requests.js';
 
@@ -132,7 +131,7 @@ function render() {
   preview.hidden = !imageUrl && !state.loading;
   if (imageUrl && preview.getAttribute('src') !== imageUrl) preview.src = imageUrl;
   if (!imageUrl && !state.loading) preview.removeAttribute('src');
-  preview.alt = encode && result ? 'Encoded, pixelated image'
+  preview.alt = encode && result ? 'Encoded image'
     : image?.sample ? 'A lighthouse on a rocky Atlantic coast at dusk' : 'Selected image';
   select('empty-preview').hidden = Boolean(image) || state.loading;
   select('empty-title').textContent = encode ? 'No image yet' : 'No PNG yet';
@@ -414,11 +413,11 @@ form.addEventListener('submit', async (event) => {
   liveStatus.textContent = encode ? 'Encoding…' : 'Decoding…';
   try {
     if (encode) {
-      // Validated above; animate while pixelating, encrypting, embedding and writing the PNG.
+      // Validated above; animate while encrypting, embedding and writing the PNG.
+      // The cover's pixels are used as they are: only the lowest bit of each colour changes.
       const effect = encodeEffect(imageWindow, { source: preview, width: image.width, height: image.height, tile, before: stageList });
       try {
-        const cover = await pixelateInSlices(image.data, image.width, image.height, tile, yieldTask);
-        const pixels = await embedMessage(cover, text, key);
+        const pixels = await embedMessage(image.data, text, key);
         const blob = await writePng(pixels, image.width, image.height);
         state.result = { blob, url: URL.createObjectURL(blob), name: encodedFilename(image.name), key };
         if (state === current()) {

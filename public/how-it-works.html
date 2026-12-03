@@ -7,7 +7,9 @@
   <meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#262626" media="(prefers-color-scheme: dark)">
   <title>How PixelCipher works</title>
-  <link rel="icon" href="/assets/mark.png" type="image/png">
+  <link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
+  <link rel="icon" href="/assets/mark.png" type="image/png" sizes="32x32">
+  <link rel="apple-touch-icon" href="/assets/mark-180.png">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body class="doc-page">
@@ -15,7 +17,7 @@
   <header class="nav">
     <div class="nav-inner">
       <a class="wordmark" href="/" aria-label="PixelCipher home">
-        <span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <img class="mark" src="/assets/mark.svg" alt="" width="24" height="24">
         PixelCipher
       </a>
       <nav class="nav-links" aria-label="Site">
@@ -46,9 +48,8 @@
     <h2>What happens when you encode</h2>
     <ol class="steps">
       <li><strong>Check the image.</strong> The file type and dimensions are read from the file header before any pixels are decoded. Images can be up to 4,096 pixels per side and 12 megapixels. Animated images use their first frame.</li>
-      <li><strong>Pixelate a copy.</strong> The cover is divided into square tiles, each about 1/96 of the longer side and at least 2 pixels wide, and every tile takes its average colour. Transparency is kept exactly. Pixelation only changes how the picture looks. Encryption is a separate step, and the export cannot be turned back into the sharp original.</li>
       <li><strong>Encrypt the message.</strong> Your text is encoded as UTF-8. A 256-bit key is derived from your recovery key with PBKDF2-HMAC-SHA-256, a random 16-byte salt, and 600,000 iterations. The text is then encrypted with AES-256-GCM.</li>
-      <li><strong>Embed the bits.</strong> A 37-byte header and the encrypted message are written one bit at a time into the least significant bits of the red, green, and blue values of fully opaque pixels, left to right and top to bottom. Pixelation happens first, so it never overwrites a hidden bit.</li>
+      <li><strong>Embed the bits.</strong> A 37-byte header and the encrypted message are written one bit at a time into the least significant bits of the red, green, and blue values of fully opaque pixels, left to right and top to bottom. Each value changes by at most one, so the encoded image looks the same as the original.</li>
       <li><strong>Export a PNG.</strong> PNG is lossless, so every bit survives for as long as the file itself is unchanged.</li>
     </ol>
 
@@ -80,7 +81,7 @@
     <p>Each opaque pixel carries three bits. An image with <code>n</code> opaque pixels can hold <code>n × 3 ÷ 8 − 53</code> bytes of text, rounded down.</p>
 
     <h2>Older PNGs</h2>
-    <p>The format is still version 1. PNGs exported before pixelation was added decode normally, and so do PNGs made with keys shorter than 16 characters by early versions. New keys need at least 16 characters.</p>
+    <p>The format is still version 1. PNGs from earlier versions decode normally, including the pixelated ones that one earlier version exported, and PNGs made with keys shorter than 16 characters. Their pixelation is part of the picture, so it stays. New keys need at least 16 characters.</p>
 
     <h2>What stays on your device</h2>
     <p>Images, messages, and keys are processed in your browser and never sent anywhere. After the page loads, encoding and decoding make no network requests. Copy places text on your clipboard, and Paste key reads the clipboard only when you select it.</p>

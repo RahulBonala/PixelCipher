@@ -38,7 +38,11 @@ export function yieldToPaint() {
   });
 }
 
-export const yieldTask = () => new Promise((resolve) => setTimeout(resolve, 0));
+// Animation tile edge in image pixels: about 96 tiles along the longer side, never
+// below 2. Display only: the exported PNG keeps every pixel of the cover.
+export function tileSize(width, height) {
+  return Math.max(2, Math.round(Math.max(width, height) / 96));
+}
 
 export function cancelEffects() {
   for (const layer of [...active]) layer.destroy();
@@ -138,7 +142,7 @@ function sampleColours(source, columns, rows) {
 const none = { settle: async () => {}, success: async () => {}, cancel() {} };
 
 // Encode: a small cluster of glowing dots merges, scatters into the tile grid and
-// rebuilds the cover as a mosaic of the pixelated colours. settle() waits for the
+// rebuilds the cover as a mosaic of its tile colours. settle() waits for the
 // minimum play time, then fades the overlay to reveal the real encoded PNG.
 export function encodeEffect(host, { source, width, height, tile, before }) {
   if (prefersReducedMotion()) return none;
@@ -256,8 +260,8 @@ export function encodeEffect(host, { source, width, height, tile, before }) {
 }
 
 // Decode: a faint scan of dots while the payload is read and verified. On
-// success, a display-only copy of the uploaded PNG refines from coarse blocks to
-// a soft, smoothed image, then fades so the real pixelated PNG shows again.
+// success, the PNG depixelates: coarse blocks refine step by step into the sharp
+// image itself, then the overlay fades onto the real PNG underneath.
 export function decodeEffect(host, { image, width, height, tile, before }) {
   if (prefersReducedMotion()) return none;
   readTheme();
@@ -308,8 +312,8 @@ export function decodeEffect(host, { image, width, height, tile, before }) {
     const steps = [[0, 6], [140, 3], [260, 1.5], [370, 0]];
     const level = steps.findLast(([from]) => t >= from)[1];
     context.imageSmoothingEnabled = level === 0;
-    const source = level === 0 ? blocks(tileDisplay * 1.25) : blocks(tileDisplay * level);
-    context.drawImage(source, rect.x, rect.y, rect.w, rect.h);
+    // The last step is the image itself at full resolution, not a softened copy.
+    context.drawImage(level === 0 ? image : blocks(tileDisplay * level), rect.x, rect.y, rect.w, rect.h);
     const flash = 1 - clamp(t / 420);
     if (flash > 0) {
       context.fillStyle = `rgba(${ACCENT},${(0.12 * flash).toFixed(3)})`;
